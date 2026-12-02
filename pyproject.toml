@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "nonsul-review"
 version = "0.2.0"
-description = "Instructor-reviewed rubric and free-form feedback for mathematical essays"
+description = "Instructor-reviewed rubric grading for constructed responses and mathematical essays"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"

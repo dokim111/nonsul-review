@@ -1,0 +1,39 @@
+{
+  "ex-001": [
+    [
+      "full",
+      "full",
+      "full"
+    ],
+    [
+      "full",
+      "partial",
+      "none"
+    ],
+    [
+      "full",
+      "full",
+      "full"
+    ]
+  ],
+  "ex-002": [
+    [
+      "full",
+      "full",
+      "full",
+      "full"
+    ],
+    [
+      "full",
+      "partial",
+      "none",
+      "full"
+    ],
+    [
+      "full",
+      "full",
+      "full",
+      "full"
+    ]
+  ]
+}

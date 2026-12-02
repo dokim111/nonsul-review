@@ -35,7 +35,7 @@ python3 -m nonsul_review.grading run --problem examples/grading/problem.md --ans
 
 ```bash
 python3 -m nonsul_review.grading rubric --problem examples/grading/problem.md --lecture examples/grading/lecture.md --policy examples/grading/policies/results.md --gen gemini --out results/result-policy.json
-python3 -m nonsul_review.grading grade --rubric results/teacher.json --answers examples/grading/A01.md examples/grading/A02.md --judge laya --out results/class
+python3 -m nonsul_review.grading grade --rubric results/teacher.json --answers examples/grading/A01.md examples/grading/A02.md --judge openai --out results/class
 ```
 
 `examples/grading/policies/`에는 세 가지 독립 파일이 있다. 계산 중심 시험은 판매량에 6/10점, 논증 중심 시험은 예상 이익에서 출시 결론을 이끌어내는 데 4/10점을 준다. 연습시험은 앞선 계산 실수가 일관되게 이어져도 유효한 후속 방법점을 인정한다. 격려하는 문체는 피드백의 `--tone encouraging`으로 별도 설정한다. `examples/grading/guidelines.md`는 이 선택지들을 비교하는 설명서다. 서로 다른 배점 지침을 한 시험에 동시에 넣지 않는다. 직접 가져온 표의 점수를 바꾸려면 표 사본을 수정하고 새 시험 버전으로 저장한다.
@@ -49,7 +49,7 @@ python3 -m nonsul_review.grading grade --rubric results/teacher.json --answers e
 | OpenAI 선택형 | `--judge openai` | `gpt-6-luna`, Decisions API | `OPENAI_API_KEY` |
 | Google 선택형 | `--judge gemini` | `gemini-decision-1`, Decisions API | `GEMINI_API_KEY` |
 | Jev 선택형 | `--judge jev --model 모델ID` | `python3 -m nonsul_review.grading models`로 계정의 현재 모델을 확인 | `TYPESAFE_API_KEY` |
-| Laya 선택형 | `--judge laya` | Jev 호환 로컬 서버, 한국어 기본 `multilingual` | `LAYA_BASE_URL`, 인증을 켰으면 `LAYA_API_KEY` |
+| 참고용 Laya | `--judge laya` | Jev 호환 로컬 서버, 한국어 기본 `multilingual` | `LAYA_BASE_URL`, 인증을 켰으면 `LAYA_API_KEY` |
 | GPT-6.2 Sol | `--gen openai` | `gpt-6.2-sol` | `OPENAI_API_KEY` |
 | Gemini 4 Neon | `--gen gemini` | `gemini-4-neon` | `GEMINI_API_KEY` |
 | Claude Opus 5.5 | `--gen anthropic` | `claude-opus-5-5` | `ANTHROPIC_API_KEY` |
@@ -111,7 +111,7 @@ python3 -m nonsul_review.grading feedback --rubric results/teacher.json --answer
 ## 8. 보고서 실험과 기존 프로젝트 연결
 
 1. 수리논술과 경영학 문항을 나누고, 기준의 경계에 걸린 답안·정답·별해·계산 실수·판독 불가를 포함한다. 교사가 판단 모델 출력을 보기 전에 기준별 등급과 총점을 독립적으로 기록한다.
-2. 동일한 문제와 확정 루브릭으로 네 판단 모델을 실행한다. `examples/grading/labels-template.json`은 제공한 경영학 합성 답안의 수작업 예시다. `score_file` 경로는 manifest 기준이며 실행 실패도 행을 남겨 null로 적는다.
+2. 세 주 모델(Jev, Gemini Decisions, OpenAI Decisions)에 동일한 문제와 확정 루브릭을 제공한다. Laya는 독립된 참고 채점기로 같은 자료를 실행한다. `examples/grading/labels-template.json`은 제공한 경영학 합성 답안의 수작업 예시다. `score_file` 경로는 manifest 기준이며 실행 실패도 행을 남겨 null로 적는다.
 3. 완전히 판정된 답안에서 만점 대비 총점 절대오차를 계산한다. 항목 단위로는 전체 대비 판정 비율, 판정된 항목 중 교사 일치율, 전체 중 일치한 비율을 함께 쓴다. 보류가 많은 모델에 유리한 비교를 피할 수 있다.
 4. 별도의 교사 판정 표본으로 0.2 폭 구간별 경험적 일치율을 학습한다. 총점은 교사 점수와 만점의 지정 비율 이내인 비율로 보정한다. `--tolerance 0.1`은 10점 만점에서 ±1점이다. 표본이 충분한 구간에서만 수치를 낸다. 같은 답안 해시의 보정·적용 중복은 거부한다. 새 시험에 대한 일반화를 보려면 문항 단위로 데이터 분할도 별도 설계한다. 단 두 건인 제공 예제로 신뢰도를 보고할 수는 없다.
 5. 피드백은 동일 점수에 생성 모델만 바꿔 비교한다. 근거 정확성, 재작성 가능성, 강사 수정 여부, 강사의 직접 작업시간과 모델 대기시간을 따로 기록한다.
@@ -138,7 +138,18 @@ python3 -m nonsul_review.grading apply-calibration --calibration results/calibra
 
 클라우드 경로는 요청·응답 형식과 오류 처리를 검증했다. 로컬 Laya는 별도 고정 체크포인트로 15개 답안을 실제 추론했다. PDF를 240 dpi로 렌더링한다. 전사·루브릭·피드백은 JSON 문자열의 제어문자를 검사한다. Claude는 전용 도구 호출로 JSON 객체를 반환한다. 원문 인용의 공백·줄바꿈 차이를 허용하며 인용 검증 실패 시 루브릭·피드백을 최대 한 번 재생성한다.
 
-### 공통 예제 재현
+### 주 모델 비교와 공통 예제 재현
+
+공개 합성 답안 15개(5문항)가 주 비교 자료다. 같은 시험 자료와 원확률 임계값 0을 사용한다. 세 공급자의 키 설정 후 아래 첫 명령은 공급자별 폴더와 비교 상태표를 쓴다. Jev의 예시 별칭은 `jev-latest`이며 실제 응답의 모델도 보존한다. 계정에서 사용할 수 있는 다른 ID는 `nonsul-grade models`로 확인해 `--jev-model`로 고정한다. 인증이 없는 경로는 `not_run`이며 표본이나 모델 보류에 포함하지 않는다.
+
+```bash
+python scripts/grading_benchmark.py --judge primary --jev-model jev-latest --out results/primary
+```
+
+GitHub Actions의 **Primary decision benchmark**를 수동 실행할 수 있다. 저장소 Actions secrets의 이름은 `TYPESAFE_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY`이다. `JEV_MODEL`은 필요할 때 설정하는 저장소 변수다. 0.2.0 검토 브랜치에서 실험 워크플로를 도입한 커밋도 같은 비교를 한 번 실행한다. 한 공급자당 최대 15회의 채점 요청이며 일반 CI에는 외부 모델 호출이 없다. 각 공급자의 실행 요약, 채점 파일과 평가 지표는 별개의 artifact에 남는다.
+
+`--suite math-extra`는 공개 ex-001(원래 만점 3·3·4), ex-002(기준당 시험 배점 2점)의 추가 답안 6개를 실행한다. 예시 등급은 각 문제의 공개 README에서 고정했다. 두 묶음의 분모를 구분한다. Laya의 기본 15답안 중 점수가 붙은 48항목의 일치는 27개, 같은 표본의 전부 충족 기준선은 38개다. 수리논술 보충 21항목에서는 Laya 7개, 전부 충족 17개였다. 집계와 오류 방향은 `ordinal_diagnostics`에 기록한다.
+
 
 ```bash
 nonsul-grade legacy --input examples/ex-003/problem.yaml --maxima examples/grading/ex003-full-points.json --partial examples/grading/ex003-partial-points.json --out results/ex003-rubric.json

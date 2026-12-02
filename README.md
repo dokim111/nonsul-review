@@ -4,17 +4,17 @@
 
 루브릭을 먼저 적용하는 방식과 전체 피드백을 먼저 쓰는 방식을 같은 입력·설정으로 실행하고, 사람의 최초 채점 및 합의 판정과 비교할 수 있다. 학생용 서비스나 점수 자동 확정 기능은 제공하지 않는다.
 
-## 0.2.0 검토판의 범용 채점
+## 0.2.0 범용 서술형 채점
 
 기존 `nonsul-review`와 새 `nonsul-grade`는 한 배포판에서 설치된다. 루브릭 표를 고정하고 선택형 모델이 내놓은 기준별 등급과 근거를 강사가 검수한다. 코드와 손글씨 전사, 근거 고정, 실제 실험 명령은 [실행 설명서](docs/general-grading.md)에 정리했다.
 
 ```bash
 python -m pip install -e '.[documents]'
 nonsul-grade demo --out results/general-demo
-python scripts/grading_benchmark.py --judge laya --out results/laya-pilot
+python scripts/grading_benchmark.py --judge primary --jev-model jev-latest --out results/primary
 ```
 
-2026년 12월 2일 로컬 Laya 실험은 수리논술, 경영 계산, 통계 해석, 정책 논증, 알고리즘 추적의 공개 합성 답안 15개를 사용했다. 51항목 중 48개가 점수로 이어졌고, 그중 27개가 미리 정한 예시 등급과 일치했다. 등록된 원확률이 높은 오판도 관찰했다. 표본과 체크포인트, 답안별 판정 및 보류 사유는 [실측 기록](examples/grading/laya-pilot.json)에서 확인할 수 있다. 전공별 성능 비교나 학생 성적 자동 확정을 뒷받침하는 시험으로 사용하지 않는다.
+주 판단 모델은 Jev, Gemini Decisions, OpenAI Decisions이다. Laya는 로컬 참고 기준선이다. 2026년 12월 2일 로컬 Laya 실험은 수리논술, 경영 계산, 통계 해석, 정책 논증, 알고리즘 추적의 공개 합성 답안 15개를 사용했다. 51항목 중 48개가 점수로 이어졌고, 그중 27개가 미리 정한 예시 등급과 일치했다. 같은 48항목에서 전부 충족으로 고르는 기준선은 38개가 일치했다. 수리논술 두 문항의 별도 [추가 실행](examples/grading/laya-math-supplement.json)은 21항목 중 7개가 일치했다. 표본과 체크포인트, 답안별 판정 및 보류 사유는 [실측 기록](examples/grading/laya-pilot.json)에서 확인할 수 있다. 전공별 성능 비교나 학생 성적 자동 확정을 뒷받침하는 시험으로 사용하지 않는다.
 
 ## 0.1.0 공개 기록
 
@@ -66,7 +66,7 @@ Windows PowerShell에서는 가상환경 활성화만 다음과 같이 바꾼다
 .venv\Scripts\Activate.ps1
 ```
 
-코드 수정·테스트 없이 사용할 때는 `python -m pip install .`로 설치해도 된다. 빌드된 wheel을 받은 경우 `python -m pip install 경로/nonsul_review-0.1.0-py3-none-any.whl`로 설치한다. 프롬프트와 데모 fixture는 wheel에도 포함된다. 아래 명령의 예제 입력은 소스 저장소의 `examples/`에 있다.
+코드 수정·테스트 없이 사용할 때는 `python -m pip install .`로 설치해도 된다. 빌드된 wheel을 받은 경우 `python -m pip install 경로/nonsul_review-0.2.0-py3-none-any.whl`로 설치한다. 프롬프트와 데모 fixture는 wheel에도 포함된다. 아래 명령의 예제 입력은 소스 저장소의 `examples/`에 있다.
 
 ## 5분 데모: API 키 없이 실행
 
@@ -284,6 +284,6 @@ python scripts/release_check.py --dist dist --require-live
 
 ## 범위와 라이선스
 
-이미지·손글씨 인식, 학생용 앱, 회원·결제, 여러 모델 순위 비교, 실제 수업 운영 시스템은 이 버전에 포함되지 않는다. UI 확장은 이후 과제다. 현재 출력은 강사가 검토할 초안이며, 프로그램이 학생의 최종 점수나 합격 여부를 정하지 않는다.
+기존 수리논술 CLI는 텍스트를 받는다. 범용 CLI의 이미지 전사에는 생성형 공급자 인증이 필요하며, 손글씨 정확도는 별도 검증 대상이다. UI 확장은 이후 과제다. 현재 출력은 강사가 검토할 초안이며, 프로그램이 학생의 최종 점수나 합격 여부를 정하지 않는다.
 
 코드·프롬프트·저장소의 자체 작성 예제는 [MIT License](LICENSE)로 제공한다. 외부에서 추가한 문제·답안에는 해당 자료의 권리가 별도로 적용될 수 있다.

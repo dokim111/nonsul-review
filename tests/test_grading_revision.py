@@ -85,3 +85,33 @@ def test_pdf_transcription_resolution(tmp_path):
         d.save(f)
     _, png = next(_images(f))
     assert struct.unpack(">II", png[16:24]) == (240, 240)
+
+
+def test_reference_diagnostics_include_missing_and_compare_the_same_items(tmp_path):
+    from nonsul_review.grading.evaluation import evaluate
+
+    rows = [
+        {
+            "answer_id": "a",
+            "levels": {"R1": "full", "R2": "partial", "R3": "none"},
+            "score_file": "a.json",
+            "total": 3,
+        },
+        {"answer_id": "b", "levels": {"R1": "full"}, "score_file": None},
+    ]
+    score = {
+        "status": "review_required",
+        "total": None,
+        "items": [
+            {"id": "R1", "level": "partial", "points": 1, "raw_probability": 0.7},
+            {"id": "R2", "level": "review", "points": None},
+            {"id": "R3", "level": "full", "points": 2, "raw_probability": 0.91},
+        ],
+    }
+    (tmp_path / "manifest.json").write_text(json.dumps(rows))
+    (tmp_path / "a.json").write_text(json.dumps(score))
+    stats = evaluate(tmp_path / "manifest.json")["ordinal_diagnostics"]
+    assert stats["always_full_correct_all"] == 2
+    assert stats["always_full_correct_among_scored"] == 1
+    assert stats["undergraded"] == stats["overgraded"] == 1
+    assert stats["withheld_or_missing_by_reference"] == {"full": 1, "partial": 1, "none": 0}

@@ -1,0 +1,58 @@
+name: Primary decision benchmark
+on:
+  workflow_dispatch:
+  push:
+    branches: [grading-v0.2.0]
+    paths: [.github/workflows/primary-grading.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  grade:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Prepare 0.2.0 primary grading comparison')
+    name: Public 15 answers / ${{ matrix.provider }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - provider: jev
+            key_name: TYPESAFE_API_KEY
+          - provider: gemini
+            key_name: GEMINI_API_KEY
+          - provider: openai
+            key_name: OPENAI_API_KEY
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install .
+      - name: Grade the fixed public examples
+        env:
+          PROVIDER: ${{ matrix.provider }}
+          KEY_NAME: ${{ matrix.key_name }}
+          PROVIDER_KEY: ${{ secrets[matrix.key_name] }}
+          JEV_MODEL: ${{ vars.JEV_MODEL || 'jev-latest' }}
+        shell: bash
+        run: |
+          if [[ -z "$PROVIDER_KEY" ]]; then
+            mkdir -p results/primary
+            echo '{"status":"not_run","reason":"no_credentials"}' > results/primary/status.json
+            echo "$PROVIDER — not run (no configured key)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          export "$KEY_NAME=$PROVIDER_KEY"
+          python scripts/grading_benchmark.py --judge "$PROVIDER" --out results/primary
+          cat results/primary/metrics.json >> "$GITHUB_STEP_SUMMARY"
+      - name: Preserve results for this provider
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: primary-${{ matrix.provider }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: results/primary/
+          if-no-files-found: warn

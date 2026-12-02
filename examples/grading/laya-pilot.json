@@ -44,6 +44,44 @@
         "agree": 1,
         "sum_raw": 0.3941
       }
+    },
+    "ordinal_diagnostics": {
+      "order": [
+        "none",
+        "partial",
+        "full"
+      ],
+      "reference_counts_all": {
+        "none": 7,
+        "partial": 3,
+        "full": 41
+      },
+      "confusion_scored_rows_reference": {
+        "none": {
+          "none": 5,
+          "partial": 0,
+          "full": 2
+        },
+        "partial": {
+          "none": 0,
+          "partial": 2,
+          "full": 1
+        },
+        "full": {
+          "none": 12,
+          "partial": 6,
+          "full": 20
+        }
+      },
+      "withheld_or_missing_by_reference": {
+        "none": 0,
+        "partial": 0,
+        "full": 3
+      },
+      "always_full_correct_among_scored": 38,
+      "always_full_correct_all": 41,
+      "undergraded": 18,
+      "overgraded": 3
     }
   },
   "rows": [

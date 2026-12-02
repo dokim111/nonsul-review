@@ -1,10 +1,12 @@
 # Changelog
 
-## 0.2.0 — draft for review
+## 0.2.0 — 2026-12-02
 
 - Added the general grading CLI, four decision adapters, optional generative feedback, and source-linked Markdown transcription.
 - Added explicit full/partial weights for unscored legacy math rubrics, citation verification, provider-neutral uncertainty reporting, and a public five-domain development benchmark.
 - Recorded actual local Laya inference on 15 synthetic responses. Cloud decision adapters are contract-tested; no new cloud decision measurements are reported here.
+
+- Made Jev, Gemini Decisions and OpenAI Decisions the primary benchmark; Laya is an explicit local reference. Added a separate six-answer math supplement and reported ordered disagreement, abstentions and the always-full baseline.
 
 ## 0.1.0 — pre-release candidate (2026-09-29)
 
