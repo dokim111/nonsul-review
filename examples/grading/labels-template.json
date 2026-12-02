@@ -1,0 +1,14 @@
+[
+  {
+    "answer_id": "Q-BEP-A01",
+    "score_file": "../../results/class/A01.score.json",
+    "levels": {"R1":"full","R2":"full","R3":"none","R4":"full"},
+    "total": 6
+  },
+  {
+    "answer_id": "Q-BEP-A02",
+    "score_file": "../../results/class/A02.score.json",
+    "levels": {"R1":"full","R2":"full","R3":"full","R4":"full"},
+    "total": 10
+  }
+]

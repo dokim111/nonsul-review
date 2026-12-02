@@ -4,7 +4,19 @@
 
 루브릭을 먼저 적용하는 방식과 전체 피드백을 먼저 쓰는 방식을 같은 입력·설정으로 실행하고, 사람의 최초 채점 및 합의 판정과 비교할 수 있다. 학생용 서비스나 점수 자동 확정 기능은 제공하지 않는다.
 
-## 현재 상태
+## 0.2.0 검토판의 범용 채점
+
+기존 `nonsul-review`와 새 `nonsul-grade`는 한 배포판에서 설치된다. 루브릭 표를 고정하고 선택형 모델이 내놓은 기준별 등급과 근거를 강사가 검수한다. 코드와 손글씨 전사, 근거 고정, 실제 실험 명령은 [실행 설명서](docs/general-grading.md)에 정리했다.
+
+```bash
+python -m pip install -e '.[documents]'
+nonsul-grade demo --out results/general-demo
+python scripts/grading_benchmark.py --judge laya --out results/laya-pilot
+```
+
+2026년 12월 2일 로컬 Laya 실험은 수리논술, 경영 계산, 통계 해석, 정책 논증, 알고리즘 추적의 공개 합성 답안 15개를 사용했다. 51항목 중 48개가 점수로 이어졌고, 그중 27개가 미리 정한 예시 등급과 일치했다. 등록된 원확률이 높은 오판도 관찰했다. 표본과 체크포인트, 답안별 판정 및 보류 사유는 [실측 기록](examples/grading/laya-pilot.json)에서 확인할 수 있다. 전공별 성능 비교나 학생 성적 자동 확정을 뒷받침하는 시험으로 사용하지 않는다.
+
+## 0.1.0 공개 기록
 
 **버전 `0.1.0`의 소스 코드를 [GitHub](https://github.com/dokim111/nonsul-review)에 공개했으며, [v2 구현 커밋의 GitHub Actions CI](https://github.com/dokim111/nonsul-review/actions/runs/36540313464)를 통과했다. 2026-09-29에 Opus 5.5와 검수 절차 v2로 `ex-001`의 실제 API 실행 및 결과 대조 검토를 완료했다. GitHub pre-release 게시와 PyPI 배포는 별도 단계다.** [공개 실행 증거](examples/ex-001/live/evidence.json)에는 네 실행의 결과·raw와 코드·프롬프트·입력 해시를 연결해 두었다. dev 검증 결과와 남은 한계는 [릴리스 노트](docs/release-notes-v0.1.0.md)에 기록했다.
 

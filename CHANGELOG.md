@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0 — draft for review
+
+- Added the general grading CLI, four decision adapters, optional generative feedback, and source-linked Markdown transcription.
+- Added explicit full/partial weights for unscored legacy math rubrics, citation verification, provider-neutral uncertainty reporting, and a public five-domain development benchmark.
+- Recorded actual local Laya inference on 15 synthetic responses. Cloud decision adapters are contract-tested; no new cloud decision measurements are reported here.
+
 ## 0.1.0 — pre-release candidate (2026-09-29)
 
 ### Added

@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "mode": "teacher_table",
+  "problem": "# Q-BEP · 출시를 검토하는 상품\n\n월 고정비는 1,200,000원이다. 판매가격은 개당 20,000원이고 단위변동비는 8,000원이다. 한 달에 90개를 판매할 수 있다고 예상한다. 월 이익이 음수이면 이 조건에서는 출시를 보류하기로 했다.\n\n단위공헌이익과 손익분기 판매량을 식과 함께 구하라. 예상 판매량에서의 월 이익을 근거로 출시 여부를 판단하라. 총 10점.\n",
+  "maximum": 10.0,
+  "items": [
+    {
+      "id": "R1",
+      "criterion": "단위공헌이익",
+      "levels": {
+        "none": {
+          "points": 0.0,
+          "description": "방법과 값이 모두 틀림"
+        },
+        "partial": {
+          "points": 1.0,
+          "description": "차감식만 맞음"
+        },
+        "full": {
+          "points": 2.0,
+          "description": "차감 근거와 12,000원이 모두 맞음"
+        }
+      }
+    },
+    {
+      "id": "R2",
+      "criterion": "손익분기식",
+      "levels": {
+        "none": {
+          "points": 0.0,
+          "description": "손익분기 조건이 없거나 틀림"
+        },
+        "partial": {
+          "points": 1.0,
+          "description": "조건을 말로 바르게 설명"
+        },
+        "full": {
+          "points": 2.0,
+          "description": "고정비를 공헌이익으로 나누거나 동치인 식을 올바르게 세움"
+        }
+      }
+    },
+    {
+      "id": "R3",
+      "criterion": "손익분기 판매량",
+      "levels": {
+        "none": {
+          "points": 0.0,
+          "description": "100개 이외의 답 또는 답 없음"
+        },
+        "full": {
+          "points": 4.0,
+          "description": "손익분기 판매량 100개"
+        }
+      }
+    },
+    {
+      "id": "R4",
+      "criterion": "예상 월 이익에서 출시 판단 도출",
+      "levels": {
+        "none": {
+          "points": 0.0,
+          "description": "유효한 근거나 판단이 없음"
+        },
+        "partial": {
+          "points": 1.0,
+          "description": "예상 이익 계산 또는 손실을 근거로 한 보류 판단 중 일부만 충족"
+        },
+        "full": {
+          "points": 2.0,
+          "description": "예상 손실 120,000원과 출시 보류를 논리적으로 연결"
+        }
+      }
+    }
+  ],
+  "policy": "",
+  "source_rubric_hash": "e242f48adefae06628542e8a2c65e8d13588437f3f19a869e3f2154c734ab580"
+}
