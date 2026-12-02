@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nonsul-review"
-version = "0.1.0"
-description = "Instructor-reviewed rubric and free-form feedback for mathematical essays"
+version = "0.2.0"
+description = "Instructor-reviewed rubric grading for constructed responses and mathematical essays"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
@@ -34,6 +34,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+documents = ["PyMuPDF>=1.24,<3"]
 dev = [
   "build>=1.2,<2",
   "pytest>=8.3,<10",
@@ -44,6 +45,7 @@ dev = [
 
 [project.scripts]
 nonsul-review = "nonsul_review.cli:main"
+nonsul-grade = "nonsul_review.grading.cli:main"
 
 [tool.setuptools]
 include-package-data = false
@@ -54,7 +56,7 @@ include = ["nonsul_review*"]
 namespaces = false
 
 [tool.setuptools.package-data]
-nonsul_review = ["prompts/*.txt", "demo/*.json"]
+nonsul_review = ["prompts/*.txt", "demo/*.json", "grading/fixtures/*.md", "grading/fixtures/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

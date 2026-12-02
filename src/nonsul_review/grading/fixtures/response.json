@@ -1,0 +1,101 @@
+{
+  "note": "manually constructed protocol fixture; probabilities invented for parser tests, not model observations",
+  "state_hash": "5c3eb283ae00bf3ce01c8e8d9e98c73fd39b5c3ce9c76de3ea9efced1d86e4e9",
+  "questions_hash": "7fcfae5dbbc3767305c20b56443fcf97cdf8e4bec248dc30b41674c080e3d41b",
+  "response": {
+    "model": "illustrative-handwritten",
+    "answers": {
+      "grade_0": {
+        "type": "choice",
+        "choice": "full",
+        "confidence": 0.88,
+        "probabilities": {
+          "none": 0.02,
+          "partial": 0.02,
+          "full": 0.94,
+          "review": 0.02
+        }
+      },
+      "evidence_0": {
+        "type": "choice",
+        "choice": "b001",
+        "confidence": 0.88,
+        "probabilities": {
+          "b001": 0.94,
+          "b002": 0.015,
+          "b003": 0.015,
+          "whole": 0.015,
+          "absent": 0.015
+        }
+      },
+      "grade_1": {
+        "type": "choice",
+        "choice": "full",
+        "confidence": 0.88,
+        "probabilities": {
+          "none": 0.02,
+          "partial": 0.02,
+          "full": 0.94,
+          "review": 0.02
+        }
+      },
+      "evidence_1": {
+        "type": "choice",
+        "choice": "b002",
+        "confidence": 0.88,
+        "probabilities": {
+          "b001": 0.015,
+          "b002": 0.94,
+          "b003": 0.015,
+          "whole": 0.015,
+          "absent": 0.015
+        }
+      },
+      "grade_2": {
+        "type": "choice",
+        "choice": "none",
+        "confidence": 0.88,
+        "probabilities": {
+          "none": 0.94,
+          "full": 0.03,
+          "review": 0.03
+        }
+      },
+      "evidence_2": {
+        "type": "choice",
+        "choice": "b002",
+        "confidence": 0.88,
+        "probabilities": {
+          "b001": 0.015,
+          "b002": 0.94,
+          "b003": 0.015,
+          "whole": 0.015,
+          "absent": 0.015
+        }
+      },
+      "grade_3": {
+        "type": "choice",
+        "choice": "full",
+        "confidence": 0.88,
+        "probabilities": {
+          "none": 0.02,
+          "partial": 0.02,
+          "full": 0.94,
+          "review": 0.02
+        }
+      },
+      "evidence_3": {
+        "type": "choice",
+        "choice": "b003",
+        "confidence": 0.88,
+        "probabilities": {
+          "b001": 0.015,
+          "b002": 0.015,
+          "b003": 0.94,
+          "whole": 0.015,
+          "absent": 0.015
+        }
+      }
+    }
+  }
+}
