@@ -1,0 +1,70 @@
+name: Field grading pilot
+on:
+  push:
+    branches: [research/s8-policy-pilot-1203]
+    paths: [.github/workflows/field-grading.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  grade:
+    if: github.repository == 'dokim111/nonsul-review' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: python -m pip install . PyNaCl==1.6.2
+      - name: Create the temporary recipient key
+        run: python scripts/field_receiver.py key
+      - name: Share only this job's public key
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: field-recipient-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/s8-session/recipient-public.bin
+          retention-days: 1
+          if-no-files-found: error
+      - name: Wait for and verify the encrypted input
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/field_receiver.py receive
+      - name: Run the two providers on the fixed pilot
+        id: grading
+        timeout-minutes: 14
+        env:
+          TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        shell: bash
+        run: |
+          umask 077
+          PYTHONPATH=src python scripts/run_field.py \
+            --input "$RUNNER_TEMP/s8-input" \
+            --private-out "$RUNNER_TEMP/s8-private" \
+            --out "$RUNNER_TEMP/s8-results/results.json" --live >/dev/null 2>&1
+      - name: Seal the four GUI documents to the researcher
+        run: python scripts/field_receiver.py seal
+      - name: Preserve the researcher-encrypted GUI documents
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: field-workspaces-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/s8-results/workspaces.sealed
+          retention-days: 7
+          if-no-files-found: error
+      - name: Preserve the numerical results, including any partial run
+        if: always() && (steps.grading.outcome == 'success' || steps.grading.outcome == 'failure' || steps.grading.outcome == 'cancelled')
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: field-results-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/s8-results/results.json
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Clean up job-local files
+        if: always()
+        shell: bash
+        run: rm -rf -- "${RUNNER_TEMP:?}/s8-session" "$RUNNER_TEMP/s8-input" "$RUNNER_TEMP/s8-private" "$RUNNER_TEMP/s8-results"
