@@ -22,7 +22,9 @@ def test_single_pdf_export_contains_only_requested_pages_and_prompt(tmp_path):
     assert len(short) == 2
     assert [short.get_page_size(i)[0] for i in range(2)] == [201, 203]
     short.close()
-    assert json.loads((out / "전사요청.txt").read_text().splitlines()[-1]) == request
+    assert (
+        json.loads((out / "전사요청.txt").read_text(encoding="utf-8").splitlines()[-1]) == request
+    )
     assert path.exists()
     with pytest.raises(ValueError):
         scan_request(source, [0])
