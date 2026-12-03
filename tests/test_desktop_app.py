@@ -115,3 +115,81 @@ def test_late_provider_response_cannot_replace_changed_input(desk, monkeypatch):
     assert desk.score is None
     assert keys_seen == ["ephemeral-test-key"]
     assert os.environ["TYPESAFE_API_KEY"] == "old-test-key"
+
+
+def test_account_window_pastes_four_keys_in_sequence_without_exposing_existing_values(
+    desk, monkeypatch
+):
+    from nonsul_review.grading.providers import KEY
+
+    def named_descendants(widget):
+        children = {}
+        for child in widget.winfo_children():
+            children[child.winfo_name()] = child
+            children.update(named_descendants(child))
+        return children
+
+    for provider in ("jev", "gemini", "openai", "anthropic"):
+        monkeypatch.delenv(KEY[provider], raising=False)
+    desk.keys["jev"] = "previous-jev-fixture"
+    monkeypatch.setenv(KEY["gemini"], "configured-gemini-fixture")
+    desk.root.deiconify()
+    desk.root.update()
+    read_clipboard = tkinter.Misc.clipboard_get
+    read_count = []
+
+    def read_on_paste(widget):
+        read_count.append(1)
+        return read_clipboard(widget)
+
+    monkeypatch.setattr(tkinter.Misc, "clipboard_get", read_on_paste)
+    desk.exam.keys_dialog()
+    win = desk.layout.account_window
+    win.update()
+    widgets = named_descendants(win)
+    assert not read_count
+    assert desk.accounts() is win
+    providers = ("jev", "gemini", "openai", "anthropic")
+    expected = {}
+    for i, provider in enumerate(providers):
+        entry = widgets[provider + "_key"]
+        assert entry.get() == "" and entry.cget("show")
+        expected[provider] = provider + "-test-fixture"
+        desk.root.clipboard_clear()
+        desk.root.clipboard_append(expected[provider])
+        desk.root.update()
+        if i % 2:
+            entry.focus_force()
+            win.update()
+            keypress = (
+                "<Command-v>" if win.tk.call("tk", "windowingsystem") == "aqua" else "<Control-v>"
+            )
+            entry.event_generate(keypress)
+        else:
+            widgets[provider + "_paste"].invoke()
+        win.update()
+        assert entry.get() == expected[provider]
+    assert len(read_count) == 4
+    assert desk.keys == {"jev": "previous-jev-fixture"}
+    widgets["save_keys"].invoke()
+    assert desk.keys == expected
+
+    # Reopening uses blank replacement fields. Saving an empty row preserves its key.
+    win = desk.accounts("gemini")
+    widgets = named_descendants(win)
+    assert not any(widgets[p + "_key"].get() for p in providers)
+    widgets["openai_key"].insert(0, "replacement-test-fixture")
+    widgets["save_keys"].invoke()
+    expected["openai"] = "replacement-test-fixture"
+    assert desk.keys == expected
+
+    # Closing without saving discards the working edits.
+    win = desk.accounts()
+    widgets = named_descendants(win)
+    widgets["openai_key"].insert(0, "discard-this-fixture")
+    cancel = next(
+        w for w in widgets.values() if isinstance(w, app.ttk.Button) and w.cget("text") == "취소"
+    )
+    cancel.invoke()
+    assert desk.keys == expected
+    assert len(read_count) == 4

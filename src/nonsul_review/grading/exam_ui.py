@@ -137,6 +137,7 @@ class ExamWorkspace:
         self.source_kind = tk.StringVar(value="paper")
         self.source_counts = {}
         self.source_pages = {}
+        self.short_source_view = False
         style = ttk.Style(self.root)
         style.configure(
             "ExamSource.Toolbutton",
@@ -185,18 +186,35 @@ class ExamWorkspace:
                 controls = ttk.Frame(page)
                 controls.pack(fill="x", pady=2)
                 self.pick_student(controls)
-                self.button(controls, "학생 추가", self.add_student)
-                self.button(controls, "이름 변경", self.rename_student)
-                self.button(controls, "학생 제외", self.remove_student)
-                controls = ttk.Frame(page)
-                controls.pack(fill="x", pady=(0, 3))
-                self.button(controls, "이 학생 답안지 추가", lambda: self.open_sources("answer"))
-                self.button(controls, "한 스캔을 학생별로 나누기", self.open_class_scan)
+                self.student_tools = ttk.Frame(controls)
+                self.student_tools.pack(side="left")
+                self.student_files = ttk.Frame(page)
+                self.student_files.pack(fill="x", pady=(0, 3))
+                self.student_menu = ttk.Menubutton(controls, text="학생 관리 · 답안 추가")
+                menu = tk.Menu(self.student_menu, tearoff=False)
+                self.student_menu.configure(menu=menu)
+                for parent, label, callback in (
+                    (self.student_tools, "학생 추가", self.add_student),
+                    (self.student_tools, "이름 변경", self.rename_student),
+                    (self.student_tools, "학생 제외", self.remove_student),
+                    (
+                        self.student_files,
+                        "이 학생 답안지 추가",
+                        lambda: self.open_sources("answer"),
+                    ),
+                    (self.student_files, "한 스캔을 학생별로 나누기", self.open_class_scan),
+                ):
+                    btn = self.button(parent, label, callback)
+                    menu.add_command(label=label, command=btn.invoke)
             info = tk.StringVar(value=self.input_hint(key))
             self.viewer[key] = info
             heading = ttk.Frame(page)
             heading.pack(fill="x", pady=(3, 5))
-            ttk.Label(heading, text=label + " 원문", style="Summary.TLabel").pack(anchor="w")
+            if key == "answer":
+                self.answer_heading = heading
+            ttk.Label(heading, text=label + " 원문", style="Summary.TLabel").pack(
+                side="left", padx=(0, 8)
+            )
             ttk.Label(heading, textvariable=info, style="Hint.TLabel", wraplength=475).pack(
                 anchor="w"
             )
@@ -205,6 +223,22 @@ class ExamWorkspace:
             self.sources[key] = text
             text.bind("<<Modified>>", lambda _event, k=key: self.source_changed(k))
         self.show_source("paper")
+        self.refresh_source_counts()
+        sources.bind("<Configure>", lambda _: self.fit_source_tools())
+
+    def fit_source_tools(self):
+        short = self.root.winfo_height() < 650
+        if short == self.short_source_view:
+            return
+        self.short_source_view = short
+        if short:
+            self.student_tools.pack_forget()
+            self.student_files.pack_forget()
+            self.student_menu.pack(side="left", padx=3)
+        else:
+            self.student_menu.pack_forget()
+            self.student_tools.pack(side="left")
+            self.student_files.pack(fill="x", pady=(0, 3), before=self.answer_heading)
         self.refresh_source_counts()
 
     @staticmethod
@@ -240,7 +274,8 @@ class ExamWorkspace:
             bool((active_answer if name == self.active else values["raw"]).strip())
             for name, values in self.students.items()
         )
-        self.source_counts["answer"].set(f"학생 답안\n입력 {filled}명")
+        sep = " · " if self.short_source_view else "\n"
+        self.source_counts["answer"].set(f"학생 답안{sep}입력 {filled}명")
         for key, label in (("paper", "시험지"), ("teacher", "채점 기준·해설")):
             text = self.sources[key].get("1.0", "end-1c").strip()
             docs = self.docs[key]
@@ -250,7 +285,7 @@ class ExamWorkspace:
                 status = "내용 입력됨"
             else:
                 status = "선택 입력" if key == "teacher" else "자료 없음"
-            self.source_counts[key].set(f"{label}\n{status}")
+            self.source_counts[key].set(f"{label}{sep}{status}")
             if key == "paper":
                 self.prepare_button.state(["!disabled"] if text else ["disabled"])
 
@@ -704,26 +739,7 @@ class ExamWorkspace:
         ttk.Button(controls, text="취소", command=win.destroy).pack(side="right", pady=4)
 
     def keys_dialog(self):
-        win = tk.Toplevel(self.root)
-        win.title("시험 채점 API 연결")
-        win.transient(self.root)
-        panel = ttk.Frame(win, padding=15)
-        panel.pack(fill="both", expand=True)
-        ttk.Label(panel, text="이번 실행에 사용할 API 키", style="Summary.TLabel").pack(anchor="w")
-        for label, provider in (("판단", self.desk.judge()), ("생성·전사", self.desk.provider())):
-            row = ttk.Frame(panel)
-            row.pack(fill="x", pady=5)
-            ttk.Label(row, text=label + " · " + provider).pack(side="left")
-            ttk.Button(row, text="키 입력", command=lambda p=provider: self.desk.set_key(p)).pack(
-                side="right"
-            )
-        ttk.Label(
-            panel,
-            text="계정의 개발자 콘솔에서 만든 키를 붙여 넣으세요. 키는 이 실행에서만 쓰이며 결과 파일에 저장되지 않습니다. Laya는 로컬 서버를 사용합니다.",
-            wraplength=380,
-            style="Hint.TLabel",
-        ).pack(anchor="w", pady=6)
-        ttk.Button(panel, text="닫기", command=win.destroy).pack(anchor="e")
+        self.desk.accounts(self.desk.judge())
 
     def run(self, whole_class):
         self.current()

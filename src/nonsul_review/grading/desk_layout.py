@@ -20,6 +20,22 @@ TINT = "#e0e9da"
 
 # Paths remain legible at small sizes on systems with different emoji fonts.
 ICONS = {
+    "brand": [
+        [
+            (3, 4),
+            (5, 3),
+            (8, 4),
+            (11, 3),
+            (13, 4),
+            (13, 12),
+            (10, 11),
+            (8, 12),
+            (5, 11),
+            (3, 12),
+            (3, 4),
+        ],
+        [(8, 4), (8, 12)],
+    ],
     "exam": [[(2, 4), (12, 4), (12, 14), (2, 14), (2, 4)], [(5, 1), (15, 1), (15, 11)]],
     "answer": [
         [(3, 1), (10, 1), (14, 5), (14, 15), (3, 15), (3, 1)],
@@ -46,10 +62,20 @@ ICONS = {
 def nav_icon(root, name):
     image = Image.new("RGBA", (64, 64))
     draw = ImageDraw.Draw(image)
+    brand = name == "brand"
+    if brand:
+        draw.rounded_rectangle((0, 0, 63, 63), radius=13, fill=ACCENT)
     for path in ICONS[name]:
-        draw.line([(x * 4, y * 4) for x, y in path], fill=ACCENT, width=5, joint="curve")
-    size = max(15, round(root.winfo_fpixels("0.15i")))
-    return ImageTk.PhotoImage(image.resize((size, size), Image.Resampling.LANCZOS), master=root)
+        draw.line(
+            [(x * 4, y * 4) for x, y in path],
+            fill="white" if brand else ACCENT,
+            width=4 if brand else 5,
+            joint="curve",
+        )
+    size = max(15, round(root.winfo_fpixels("0.25i" if brand else "0.15i")))
+    padded = Image.new("RGBA", (size + 6, size))
+    padded.paste(image.resize((size, size), Image.Resampling.LANCZOS), (0, 0))
+    return ImageTk.PhotoImage(padded, master=root)
 
 
 def style_desk(root):
@@ -78,7 +104,14 @@ def style_desk(root):
     )
     style.map("Active.Rail.TButton", background=[("active", "#d8e4d3")])
     style.configure("TSeparator", background=LINE)
-    style.configure("TNotebook", borderwidth=0, tabmargins=(0, 0, 0, 6))
+    style.configure(
+        "TNotebook",
+        borderwidth=0,
+        bordercolor=PAPER,
+        lightcolor=PAPER,
+        darkcolor=PAPER,
+        tabmargins=(0, 0, 0, 6),
+    )
     style.configure(
         "TNotebook.Tab", padding=(12, 6), background=RAIL, foreground=MUTED, borderwidth=0
     )
@@ -133,10 +166,16 @@ class DeskLayout:
         self.main = ttk.Frame(self.outer)
         self.main.pack(side="left", fill="both", expand=True)
 
-        ttk.Label(self.rail, text="서술형 채점실", style="Brand.TLabel").pack(anchor="w", padx=8)
+        self.icons = {name: nav_icon(root, name) for name in ICONS}
+        ttk.Label(
+            self.rail,
+            text="서술형 채점실",
+            image=self.icons["brand"],
+            compound="left",
+            style="Brand.TLabel",
+        ).pack(anchor="w", padx=4)
         self.navigation = ttk.Frame(self.rail, style="Rail.TFrame")
         self.navigation.pack(fill="x", pady=(26, 0))
-        self.icons = {name: nav_icon(root, name) for name in ICONS}
         ttk.Button(
             self.rail,
             text="계정 연결",
@@ -240,53 +279,120 @@ class DeskLayout:
             self.small_account.pack_forget()
 
 
-def show_accounts(desk):
+def show_accounts(desk, provider=None):
+    """Stage masked changes in a single window; an empty row preserves its existing key."""
     if desk.busy:
         desk.status.set("진행 중인 요청이 끝나면 계정 연결을 열 수 있습니다.")
-        return
+        return None
     layout = desk.layout
     if layout.account_window is not None and layout.account_window.winfo_exists():
         layout.account_window.lift()
-        return
-    parent = desk.root
+        return layout.account_window
+    root = desk.root
+    previous_grab = root.grab_current()
+    parent = previous_grab.winfo_toplevel() if previous_grab is not None else root
+    previous_focus = root.focus_get()
     win = layout.account_window = tk.Toplevel(parent)
     win.title("계정 연결")
     win.transient(parent)
-    win.resizable(False, False)
-    body = ttk.Frame(win, padding=20)
+    body = ttk.Frame(win, padding=16)
     body.pack(fill="both", expand=True)
     ttk.Label(body, text="계정 연결", style="Title.TLabel").pack(anchor="w")
     ttk.Label(
         body,
-        text="개발자 API 키로 연결합니다. 호출은 해당 공급자의 API 사용량에 반영됩니다.\n이 창에 입력한 키는 앱을 종료하면 지워집니다.",
+        text="사용할 공급자의 키를 입력한 뒤 한 번에 저장하세요. 빈 칸은 기존 설정을 유지합니다.",
         style="Hint.TLabel",
         justify="left",
+        wraplength=480,
     ).pack(anchor="w", pady=(4, 10))
+
     rows = ttk.Frame(body)
     rows.pack(fill="x")
-    rows.grid_columnconfigure(0, weight=1)
-    for i, (provider, name, role) in enumerate(
-        [
-            ("jev", "Jev", "채점 판단"),
-            ("gemini", "Gemini", "채점 판단 · 생성"),
-            ("openai", "OpenAI", "채점 판단 · 생성"),
-            ("anthropic", "Claude", "루브릭 · 피드백 생성"),
-        ]
-    ):
+    rows.columnconfigure(1, weight=1)
+    notice = tk.StringVar(win)
+    entries = {}
+    services = [("jev", "Jev"), ("gemini", "Gemini"), ("openai", "OpenAI"), ("anthropic", "Claude")]
+    if provider == "laya":
+        services.append(("laya", "Laya · 로컬"))
+
+    def paste(entry, name):
+        # Read the OS clipboard only in a user-initiated paste handler.
+        try:
+            value = win.clipboard_get().strip()
+        except tk.TclError:
+            value = ""
+        if not value or "\n" in value or "\r" in value:
+            notice.set("키 한 개를 복사한 뒤 붙여넣기를 눌러 주세요.")
+        else:
+            entry.delete(0, "end")
+            entry.insert(0, value)
+            entry.icursor("end")
+            notice.set(f"{name} 키를 붙여넣었습니다. 입력을 마치면 저장하세요.")
+        entry.focus_set()
+        return "break"
+
+    for i, (code, name) in enumerate(services):
         ttk.Label(rows, text=name, style="Summary.TLabel").grid(row=i, column=0, sticky="w", pady=4)
-        ttk.Label(rows, text=role, style="Hint.TLabel").grid(row=i, column=1, sticky="w", padx=12)
-        state = tk.StringVar(win)
-        ttk.Label(rows, textvariable=state).grid(row=i, column=2, sticky="w", padx=(0, 10))
+        entry = ttk.Entry(rows, name=code + "_key", show="•", exportselection=False, width=22)
+        entry.grid(row=i, column=1, sticky="ew", padx=(8, 4), pady=3)
+        entries[code] = entry
 
-        def refresh(p=provider, s=state):
-            s.set("키 설정됨" if desk.keys.get(p) or os.getenv(KEY[p]) else "키 미입력")
+        def paste_here(_event=None, e=entry, n=name):
+            return paste(e, n)
 
-        def edit(p=provider, update=refresh):
-            desk.set_key(p, parent=win)
-            update()
+        entry.bind("<<Paste>>", paste_here)
+        entry.bind("<Control-v>", paste_here)
+        if root.tk.call("tk", "windowingsystem") == "aqua":
+            entry.bind("<Command-v>", paste_here)
+        ttk.Button(rows, text="붙여넣기", name=code + "_paste", command=paste_here).grid(
+            row=i, column=2, sticky="ew", padx=3
+        )
+        current = "키 설정됨" if desk.keys.get(code) or os.getenv(KEY[code]) else "키 미입력"
+        ttk.Label(rows, text=current, style="Hint.TLabel").grid(row=i, column=3, padx=(5, 0))
+    ttk.Label(body, textvariable=notice, style="Hint.TLabel", wraplength=480).pack(
+        anchor="w", pady=(5, 0)
+    )
+    ttk.Label(
+        body,
+        text="각 공급자의 개발자 API 사용량으로 처리되며, 입력한 키는 앱을 종료하면 지워집니다.",
+        style="Hint.TLabel",
+        wraplength=480,
+    ).pack(anchor="w", pady=(4, 8))
 
-        refresh()
-        ttk.Button(rows, text="키 입력", command=edit).grid(row=i, column=3, sticky="e", pady=2)
-    ttk.Button(body, text="닫기", command=win.destroy).pack(anchor="e", pady=(14, 0))
-    win.bind("<Escape>", lambda _e: win.destroy())
+    def close():
+        win.destroy()
+        layout.account_window = None
+        if previous_grab is not None and previous_grab.winfo_exists():
+            previous_grab.grab_set()
+        if previous_focus is not None and previous_focus.winfo_exists():
+            previous_focus.focus_set()
+
+    def save():
+        changes = {}
+        for code, entry in entries.items():
+            value = entry.get().strip()
+            if "\n" in value or "\r" in value:
+                notice.set("한 입력 칸에는 한 줄의 키를 넣어 주세요.")
+                entry.focus_set()
+                return
+            if value:
+                changes[code] = value
+        desk.keys.update(changes)
+        desk.status.set(
+            f"API 키 {len(changes)}개를 이번 실행에 저장했습니다."
+            if changes
+            else "기존 API 키 설정을 유지했습니다."
+        )
+        close()
+
+    actions = ttk.Frame(body)
+    actions.pack(fill="x")
+    ttk.Button(
+        actions, text="입력한 키 저장", name="save_keys", command=save, style="Primary.TButton"
+    ).pack(side="right")
+    ttk.Button(actions, text="취소", command=close).pack(side="right", padx=6)
+    win.protocol("WM_DELETE_WINDOW", close)
+    win.bind("<Escape>", lambda _e: close())
     win.grab_set()
+    entries.get(provider, entries["jev"]).focus_set()
+    return win

@@ -3,6 +3,7 @@
 ## Desktop v0.1.1
 
 - Restored persistent workspace navigation, model selection and a single account panel for the four API providers.
+- Fixed consecutive API key entry. Each provider has a masked field and a paste button, and one save confirms the changes for the current session. Empty fields retain their previous settings.
 - Made the three exam inputs and their readiness visible together. Added a new-exam action that keeps the current session's API keys.
 
 ## Desktop v0.1.0

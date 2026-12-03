@@ -191,3 +191,30 @@ def test_three_source_controls_and_start_fresh_without_losing_session_keys(windo
     window.root.update()
     assert work.source_counts["answer"].get().endswith("입력 1명")
     assert work.prepare_button.instate(["!disabled"])
+
+
+def test_short_window_keeps_answer_editor_and_student_tools_accessible(window, monkeypatch):
+    root = window.root
+    root.geometry("660x540")
+    root.deiconify()
+    work = window.exam
+    work.show_source("answer")
+    root.update()
+    assert work.short_source_view and work.student_menu.winfo_ismapped()
+    assert work.sources["answer"].winfo_ismapped()
+    assert work.sources["answer"].winfo_height() >= 30
+    menu = root.nametowidget(work.student_menu.cget("menu"))
+    buttons = [menu.entrycget(i, "label") for i in range(menu.index("end") + 1)]
+    assert {
+        "학생 추가",
+        "이름 변경",
+        "학생 제외",
+        "이 학생 답안지 추가",
+        "한 스캔을 학생별로 나누기",
+    } == set(buttons)
+    monkeypatch.setattr(exam_ui.simpledialog, "askstring", lambda *a, **kw: "학생 B")
+    menu.invoke(buttons.index("학생 추가"))
+    assert work.active == "학생 B"
+    root.geometry("1100x760")
+    root.update()
+    assert work.student_files.winfo_ismapped() and not work.student_menu.winfo_ismapped()

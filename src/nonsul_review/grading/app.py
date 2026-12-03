@@ -315,27 +315,27 @@ class GradingDesk:
     def switch_judge(self, _event):
         self.variables["model"].set(JUDGE[self.judge()] or "jev-latest")
 
-    def accounts(self):
-        show_accounts(self)
+    def accounts(self, provider=None):
+        return show_accounts(self, provider)
 
-    def set_key(self, provider, *, parent=None):
-        key = simpledialog.askstring(
-            "API 키",
-            f"{provider} 키를 입력하세요. 이 앱 실행 중에만 사용합니다.",
-            show="•",
-            parent=parent or self.root,
-        )
-        if key is not None:
-            self.keys[provider] = key.strip()
-            self.status.set(f"{provider} 키 설정을 변경했습니다.")
+    def set_key(self, provider):
+        return self.accounts(provider)
 
     def start(self, label, provider, work, then):
         providers = [provider] if isinstance(provider, str) else list(provider or ())
-        for name in dict.fromkeys(providers):
-            if not (self.keys.get(name) or os.getenv(KEY[name]) or name == "laya"):
-                self.set_key(name)
-                if not self.keys.get(name):
-                    return
+        missing = [
+            name
+            for name in dict.fromkeys(providers)
+            if name != "laya" and not (self.keys.get(name) or os.getenv(KEY[name]))
+        ]
+        if missing:
+            window = self.accounts(missing[0])
+            if window is None:
+                return
+            self.root.wait_window(window)
+            if any(not (self.keys.get(name) or os.getenv(KEY[name])) for name in missing):
+                self.status.set("요청에 필요한 API 키를 설정한 뒤 다시 시도하세요.")
+                return
         # Capture key values on the Tk thread. No widget access from the worker.
         overrides = {KEY[k]: self.keys[k] for k in providers if self.keys.get(k)}
         self.busy = True
