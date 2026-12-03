@@ -145,7 +145,9 @@ class ExamWorkspace:
         panel = ttk.Frame(sources)
         action = ttk.Frame(sources)
         action.pack(side="bottom", fill="x", pady=(8, 0))
-        self.prepare_button = self.button(action, "직접 편집한 자료 적용", self.prepare, side="right")
+        self.prepare_button = self.button(
+            action, "직접 편집한 자료 적용", self.prepare, side="right"
+        )
         panel.pack(fill="both", expand=True)
         panel.rowconfigure(0, weight=1)
         panel.columnconfigure(0, weight=1)

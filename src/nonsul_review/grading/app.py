@@ -102,7 +102,7 @@ class GradingDesk:
     def __init__(self, root):
         self.root = root
         style_desk(root)
-        root.title("범용 서술형 채점실")
+        root.title("서술형 채점실 · Nonsul Grader")
         root.geometry("1120x760")
         root.minsize(660, 540)
         self.variables = {}

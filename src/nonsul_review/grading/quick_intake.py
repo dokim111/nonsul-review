@@ -198,7 +198,9 @@ class QuickIntake:
                 existing["scan"] or self.paths.get("scan")
             ):
                 messagebox.showinfo(
-                    "문제지 없이 배점표로 시작", "채점 기준표와 반 전체 답안을 선택해 주세요.", parent=win
+                    "문제지 없이 배점표로 시작",
+                    "채점 기준표와 반 전체 답안을 선택해 주세요.",
+                    parent=win,
                 )
                 return
             win.destroy()
