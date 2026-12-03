@@ -233,6 +233,14 @@ class DeskLayout:
         account_menu.add_command(
             label="ChatGPT 구독 연결", command=lambda: self.open_plan(desk.root)
         )
+        for label, code in (
+            ("Google AI 구독 연결", "google-plan"),
+            ("Claude Desktop 구독 연결", "claude-plan"),
+        ):
+            account_menu.add_command(
+                label=label, command=lambda p=code: self.open_subscription(desk.root, p)
+            )
+        account_menu.add_separator()
         account_menu.add_command(label="개발자 API 키 설정", command=desk.accounts)
         self.small_account.configure(menu=account_menu)
         models = ttk.Frame(self.top)
@@ -288,11 +296,26 @@ class DeskLayout:
 
             dialog.bind("<Destroy>", refresh_after_close, add="+")
 
+    def open_subscription(self, parent, provider, status=None):
+        from .plan_connections_ui import connect_plan
+
+        def connected(_generator):
+            if status is not None:
+                status.set(self.plan_status())
+
+        return connect_plan(self.desk, parent, provider, connected)
+
     def plan_status(self):
-        model = getattr(self.desk, "chatgpt_plan_model", "")
-        return (
-            f"ChatGPT 구독 계정 · {model}" if model else "기본 브라우저에서 ChatGPT로 로그인합니다."
-        )
+        selected = []
+        for name, key in (("ChatGPT", "chatgpt_plan_model"), ("Google AI", "google_plan_model")):
+            if model := getattr(self.desk, key, ""):
+                selected.append(f"{name} · {model}")
+        if (
+            getattr(self.desk, "claude_plan_session", None)
+            and not self.desk.claude_plan_session.closed
+        ):
+            selected.append("Claude Desktop · 도구 등록")
+        return "  /  ".join(selected) or "생성 작업에 사용할 개인 구독을 선택하세요."
 
     def sync(self, _event=None):
         selected = self.book.select()
@@ -348,14 +371,31 @@ def show_accounts(desk, provider=None):
     plan = ttk.Frame(body)
     plan.pack(fill="x", pady=(8, 8))
     plan_status = tk.StringVar(win, value=layout.plan_status())
-    ttk.Button(
-        plan,
-        text="ChatGPT 구독 연결",
-        name="connect_chatgpt_plan",
-        command=lambda: layout.open_plan(win, plan_status),
-    ).pack(side="right", padx=(10, 0))
-    ttk.Label(plan, text="개인 구독", style="Summary.TLabel").pack(anchor="w")
-    ttk.Label(plan, textvariable=plan_status, style="Hint.TLabel", wraplength=280).pack(anchor="w")
+    ttk.Label(plan, text="개인 구독", style="Summary.TLabel").grid(
+        row=0, column=0, columnspan=3, sticky="w"
+    )
+    for col, (code, label) in enumerate(
+        (
+            ("chatgpt-plan", "ChatGPT 구독 연결"),
+            ("google-plan", "Google AI 구독 연결"),
+            ("claude-plan", "Claude Desktop 연결"),
+        )
+    ):
+        ttk.Button(
+            plan,
+            text=label,
+            name="connect_" + code.split("-")[0] + "_plan",
+            command=(
+                lambda p=code: (
+                    layout.open_plan(win, plan_status)
+                    if p == "chatgpt-plan"
+                    else layout.open_subscription(win, p, plan_status)
+                )
+            ),
+        ).grid(row=1, column=col, sticky="w", padx=(0, 5), pady=3)
+    ttk.Label(plan, textvariable=plan_status, style="Hint.TLabel", wraplength=475).grid(
+        row=2, column=0, columnspan=3, sticky="w"
+    )
     ttk.Separator(body).pack(fill="x", pady=(0, 8))
     ttk.Label(body, text="개발자 API 키", style="Summary.TLabel").pack(anchor="w")
     ttk.Label(

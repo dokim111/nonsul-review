@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from .common import blocks, clean_id, digest, load, num, validate
-from .exam import _report
+from .exam import _report, completion_holds
 from .scoring import totals
 
 
@@ -88,7 +88,9 @@ def check_result(result, exam):
             )
         else:
             require(score["status"] == expected["status"])
-    summary = _report(rows)
+    holds = completion_holds(exam)
+    require(completion_holds(result) == holds)
+    summary = _report(rows, completion_hold_reasons=holds)
     require(all(result[k] == summary[k] for k in ("status", "total", "maximum", "complete")))
 
 
@@ -115,6 +117,7 @@ def read_workspace(path):
             documents(student["source_documents"])
             exam = student["reviewed_exam"]
             texts(exam, "context")
+            completion_holds(exam)
             require(
                 all(isinstance(w, str) for w in exam["warnings"])
                 and isinstance(exam["warnings"], list)

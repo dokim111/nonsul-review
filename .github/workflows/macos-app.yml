@@ -6,6 +6,8 @@ on:
       - ".github/workflows/macos-app.yml"
       - ".github/desktop-release.txt"
       - "scripts/desktop_entry.py"
+      - "scripts/claude_mcp_entry.py"
+      - "scripts/check_desktop_mcp.py"
       - "src/nonsul_review/**"
       - "pyproject.toml"
       - "LICENSE"
@@ -15,6 +17,8 @@ on:
       - ".github/workflows/macos-app.yml"
       - ".github/desktop-release.txt"
       - "scripts/desktop_entry.py"
+      - "scripts/claude_mcp_entry.py"
+      - "scripts/check_desktop_mcp.py"
       - "src/nonsul_review/**"
       - "pyproject.toml"
       - "LICENSE"
@@ -55,6 +59,7 @@ jobs:
         run: |
           import os
           import platform
+          import shutil
           import subprocess
           import sys
           import sysconfig
@@ -77,6 +82,18 @@ jobs:
           if sys.platform == "darwin":
               command.extend(["--osx-bundle-identifier", "org.nonsulreview.grader"])
           subprocess.run([*command, "scripts/desktop_entry.py"], check=True)
+          # Claude starts its own console process with pipes; a windowed exe cannot serve it.
+          bridge = "nonsul-claude-mcp"
+          subprocess.run([
+              sys.executable, "-m", "PyInstaller", "--clean", "--noconfirm", "--console", "--onefile",
+              "--name", bridge, "--specpath", os.environ["RUNNER_TEMP"], "scripts/claude_mcp_entry.py"
+          ], check=True)
+          if sys.platform == "darwin":
+              app = Path("dist/Nonsul Grader.app")
+              shutil.copy2(Path("dist") / bridge, app / "Contents/MacOS" / bridge)
+              subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", str(app)], check=True)
+          else:
+              shutil.copy2(Path("dist") / (bridge + ".exe"), Path("dist/Nonsul Grader") / (bridge + ".exe"))
       - name: Archive and open the exact Mac download
         if: runner.os == 'macOS'
         run: |
@@ -87,6 +104,8 @@ jobs:
           app="Nonsul Grader.app"
           lipo "$app/Contents/MacOS/Nonsul Grader" -verify_arch "${{ matrix.arch }}"
           "$app/Contents/MacOS/Nonsul Grader" --smoke-test
+          lipo "$app/Contents/MacOS/nonsul-claude-mcp" -verify_arch "${{ matrix.arch }}"
+          python "$GITHUB_WORKSPACE/scripts/check_desktop_mcp.py" "$app/Contents/MacOS/nonsul-claude-mcp"
           cd "$GITHUB_WORKSPACE"
           shasum -a 256 "$archive" >> "$GITHUB_STEP_SUMMARY"
       - name: Archive and open the exact Windows download
@@ -97,6 +116,7 @@ jobs:
           import os
           import shutil
           import subprocess
+          import sys
           import zipfile
           from pathlib import Path
 
@@ -107,6 +127,8 @@ jobs:
               assert archive.testzip() is None
               archive.extractall(restored)
           subprocess.run([restored / name / (name + ".exe"), "--smoke-test"], cwd=restored, check=True, timeout=120)
+          subprocess.run([sys.executable, "scripts/check_desktop_mcp.py",
+                          restored / name / "nonsul-claude-mcp.exe"], check=True, timeout=90)
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf8") as summary:
               print(hashlib.sha256(output.read_bytes()).hexdigest(), output.name, file=summary)
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

@@ -196,7 +196,7 @@ def prepare_exam(paper, answer, tables=""):
     }
 
 
-def build_rubric(fields, maximum, provider, fixed):
+def build_rubric(fields, maximum, provider, fixed, *, generate_fn=None):
     """Adapt the in-memory GUI document to the same import/compile functions as the CLI."""
     with TemporaryDirectory() as folder:
 
@@ -218,7 +218,13 @@ def build_rubric(fields, maximum, provider, fixed):
             return import_table(problem, teacher, maximum, policy)
         lecture = document("lecture")
         return compile_rubric(
-            problem, [lecture] if lecture else [], teacher, policy, maximum, provider
+            problem,
+            [lecture] if lecture else [],
+            teacher,
+            policy,
+            maximum,
+            provider,
+            **({"generate_fn": generate_fn} if generate_fn is not None else {}),
         )
 
 
@@ -309,7 +315,14 @@ def exam_cost(exam, judge, model, generator, cache):
     return exam_batch_cost({"시험지": exam}, judge, model, generator, cache)
 
 
-def _report(rows, *, demo=False):
+def completion_holds(record):
+    holds = record.get("completion_hold_reasons", [])
+    if not isinstance(holds, list) or any(not isinstance(s, str) or not s.strip() for s in holds):
+        raise ValueError("시험지 완결성 검토 사유를 확인하세요.")
+    return list(holds)
+
+
+def _report(rows, *, demo=False, completion_hold_reasons=()):
     total_max = (
         float(sum(num(row["maximum"]) for row in rows))
         if all(row["maximum"] is not None for row in rows)
@@ -320,10 +333,15 @@ def _report(rows, *, demo=False):
         for row in rows
         if row["score"] is not None and row["score"]["total"] is not None
     ]
-    complete = len(scores) == len(rows)
+    complete = len(scores) == len(rows) and not completion_hold_reasons
     return {
         "schema_version": 1,
         "type": "exam_grade",
+        **(
+            {"completion_hold_reasons": list(completion_hold_reasons)}
+            if completion_hold_reasons
+            else {}
+        ),
         "questions": rows,
         "maximum": total_max,
         "complete": len(scores),
@@ -352,6 +370,7 @@ def grade_exam(
         rubric_builder or build_rubric,
         on_update,
         {},
+        completion_holds(exam),
     )
 
 
@@ -379,12 +398,23 @@ def grade_exam_class(
             rubric_builder or build_rubric,
             notify,
             failures,
+            completion_holds(exams[name]),
         )
     return results
 
 
 def _grade_questions(
-    prepared, threshold, judge, model, generator, cache, call, builder, on_update, failures
+    prepared,
+    threshold,
+    judge,
+    model,
+    generator,
+    cache,
+    call,
+    builder,
+    on_update,
+    failures,
+    completion_hold_reasons,
 ):
     rubric_cache = cache.setdefault("rubrics", {})
     score_cache = cache.setdefault("scores", {})
@@ -434,7 +464,7 @@ def _grade_questions(
         rows.append(row)
         if on_update:
             on_update(row)
-    return _report(rows)
+    return _report(rows, completion_hold_reasons=completion_hold_reasons)
 
 
 def finalize_exam(result, edits, reviewer):
@@ -445,6 +475,9 @@ def finalize_exam(result, edits, reviewer):
         or result.get("status") == "expert_final"
     ):
         raise ValueError("확정할 시험지 채점 결과가 필요합니다.")
+    holds = completion_holds(result)
+    if holds:
+        raise ValueError("총점 확정 전에 원본을 확인하고 다시 처리하세요. " + " / ".join(holds))
     if not reviewer.strip():
         raise ValueError("검수자 이름을 입력하세요.")
     rows = deepcopy(result["questions"])

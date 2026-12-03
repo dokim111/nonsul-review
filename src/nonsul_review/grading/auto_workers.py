@@ -10,10 +10,11 @@ from threading import Lock
 
 from .common import blocks, digest, source_quote, validate
 from .documents import compile_rubric
-from .exam import _prepared, _report, _score_key
+from .exam import _prepared, _report, _score_key, completion_holds
 from .exam_workspace import check_result
 from .providers import GEN, JUDGE, decision, generate, verified_generation
 from .scoring import grade
+from .subscription_grading import PLAN_SERVICES, anonymous_blocks, grade_subscription_question
 
 FEEDBACK = (
     "강사가 확인할 잠정 첨삭 문구를 한국어로 작성하라. 아래 판정의 점수·등급은 변경·추정하지 않는다. "
@@ -25,8 +26,10 @@ FEEDBACK = (
 def _generator_id(provider, model, fn):
     if provider is None:
         return None
-    if provider not in (*GEN, "chatgpt-plan"):
+    if provider not in (*GEN, *PLAN_SERVICES):
         raise ValueError("생성 모델 공급자를 확인하세요.")
+    if provider in PLAN_SERVICES and fn is generate:
+        raise ValueError("구독 계정과 모델을 먼저 연결하세요.")
     actual = getattr(fn, "model", None)
     if model and actual and actual != model:
         raise ValueError("선택 모델과 연결한 생성 모델이 일치하지 않습니다.")
@@ -37,7 +40,7 @@ def _generator_id(provider, model, fn):
     return (
         provider,
         model or actual or GEN.get(provider),
-        "account" if hasattr(fn, "session") or provider == "chatgpt-plan" else "api",
+        "account" if hasattr(fn, "session") or provider in PLAN_SERVICES else "api",
     )
 
 
@@ -74,9 +77,16 @@ def _eligible(score, answer):
     }
 
 
-def _feedback(rubric, answer, score, provider, generator):
-    allowed = _eligible(score, answer)
-    body = blocks(answer)
+def _feedback(rubric, answer, score, provider, generator, roster_names=()):
+    original = blocks(answer)
+    body = anonymous_blocks(answer, roster_names) if provider in PLAN_SERVICES else original
+    allowed = {
+        rid: evidence
+        for rid, evidence in _eligible(score, answer).items()
+        if evidence == "whole" or evidence in body
+    }
+    if not allowed:
+        raise ValueError("학생 식별 정보를 제외한 뒤 첨삭 근거를 확인할 수 없습니다.")
     data = {
         "problem": rubric["problem"],
         "criteria": [i for i in rubric["items"] if i["id"] in allowed],
@@ -103,7 +113,8 @@ def _feedback(rubric, answer, score, provider, generator):
                 or not c["comment"].strip()
             ):
                 raise ValueError("첨삭 의견의 항목·근거 단락·문구를 확인할 수 없습니다.")
-            c["quote"] = source_quote(c["quote"], body[c["block"]])
+            quote = source_quote(c["quote"], body[c["block"]])
+            c["quote"] = source_quote(quote, original[c["block"]])
 
     raw, meta = verified_generation(generator, provider, FEEDBACK, data, verify)
     return {
@@ -150,7 +161,7 @@ class _Memo:
             return deepcopy(self.cache)
 
 
-def _make_rows(exams, cache, previous, rubric_id, policy):
+def _make_rows(exams, cache, previous, rubric_id, policy, *, use_probability):
     if not exams:
         raise ValueError("먼저 학생과 시험 문항을 배정하세요.")
     jobs, preserved = {}, {}
@@ -201,7 +212,8 @@ def _make_rows(exams, cache, previous, rubric_id, policy):
                     error="원본 검토 필요 · " + " / ".join(str(x) for x in reasons),
                     auto_hold_reasons=reasons,
                 )
-            jobs.setdefault(q["id"], []).append((name, row, spec, exam.get("threshold", 0.0)))
+            threshold = exam.get("threshold", 0.0) if use_probability else None
+            jobs.setdefault(q["id"], []).append((name, row, spec, threshold))
     return jobs, preserved
 
 
@@ -226,16 +238,25 @@ def _batch(
     feedback_model=None,
     on_checkpoint=None,
 ):
-    if type(workers) is not int or not 1 <= workers <= 8 or judge not in ("jev", "gemini"):
-        raise ValueError("대문항 동시 작업 수는 1~8, 판단 모델은 Jev 또는 Gemini를 사용하세요.")
-    model = model or ("jev-latest" if judge == "jev" else JUDGE[judge])
+    if type(workers) is not int or not 1 <= workers <= 8 or judge not in ("jev", "gemini", "plan"):
+        raise ValueError("대문항 동시 작업 수와 점수 판단 경로를 확인하세요.")
     rid = _generator_id(rubric_provider, rubric_model, rubric_generate)
     fid = _generator_id(feedback_provider, feedback_model, feedback_generate)
     if rid is None:
         raise ValueError("루브릭 생성 경로를 선택하세요.")
+    if judge == "plan":
+        if rubric_provider not in PLAN_SERVICES or not rid[1] or (model and model != rid[1]):
+            raise ValueError("구독 등급 제안에는 전사·기준 생성에서 연결한 구독 모델을 선택하세요.")
+        model = rid[1]
+        score_route = rubric_provider
+    else:
+        model = model or ("jev-latest" if judge == "jev" else JUDGE[judge])
+        score_route = judge
     cache = {} if cache is None else cache
     previous = previous or {}
-    jobs, preserved = _make_rows(exams, cache, previous, rid, policy)
+    jobs, preserved = _make_rows(
+        exams, cache, previous, rid, policy, use_probability=judge != "plan"
+    )
     # Reopened results can seed each layer only when the current inputs and route still match.
     memorubrics = cache.setdefault("rubrics", {})
     memoscores = cache.setdefault("scores", {})
@@ -257,9 +278,9 @@ def _batch(
             if not blocks(row["answer"]):
                 continue
             skey = (
-                _score_key(rubric, row["answer"], judge, model)
+                _score_key(rubric, row["answer"], score_route, model)
                 if rubric
-                else digest([rkey, blocks(row["answer"]), judge, model])
+                else digest([rkey, blocks(row["answer"]), score_route, model])
             )
             past = old.get("score")
             if (
@@ -339,16 +360,19 @@ def _batch(
             row["policy_notice"] = (
                 "고정 배점표 점수를 유지합니다. 지침과 등급 설명의 충돌은 강사가 확인하세요."
             )
-        skey = _score_key(rubric, q["answer"], judge, model)
+        skey = _score_key(rubric, q["answer"], score_route, model)
         row["auto_score_key"] = skey
         if stopped():
             raise ValueError("사용자가 다음 작업을 중단했습니다.")
-        score = memo.get(
-            "scores",
-            skey,
-            lambda: grade(rubric, q["answer"], judge, model, decision_fn, threshold=threshold),
-            _good,
-        )
+
+        def propose_score():
+            if judge == "plan":
+                return grade_subscription_question(
+                    rubric, q, rubric_provider, model, rubric_generate, exams
+                )
+            return grade(rubric, q["answer"], judge, model, decision_fn, threshold=threshold)
+
+        score = memo.get("scores", skey, propose_score, _good)
         if score["raw_threshold"] != threshold:
             saved = score["raw_response"], score["latency_seconds"]
             score = grade(rubric, q["answer"], judge, model, lambda *_: saved, threshold=threshold)
@@ -364,7 +388,9 @@ def _batch(
             row["feedback"] = memo.get(
                 "auto_feedback",
                 fkey,
-                lambda: _feedback(rubric, q["answer"], score, feedback_provider, feedback_generate),
+                lambda: _feedback(
+                    rubric, q["answer"], score, feedback_provider, feedback_generate, exams
+                ),
             )
         except Exception as exc:
             row["feedback_error"] = str(exc) or type(exc).__name__
@@ -387,12 +413,23 @@ def _batch(
     for group in jobs.values():
         for name, row, _, _ in group:
             rows[name][row["id"]] = deepcopy(row)
-    return {
-        name: preserved[name]
-        if name in preserved
-        else _report([rows[name][q["id"]] for q in exams[name]["questions"]])
-        for name in exams
-    }
+    reports = {}
+    for name, exam in exams.items():
+        if name in preserved:
+            reports[name] = preserved[name]
+            continue
+        report = _report(
+            [rows[name][q["id"]] for q in exam["questions"]],
+            completion_hold_reasons=completion_holds(exam),
+        )
+        if judge == "plan":
+            report.update(
+                grading_route="subscription_chat",
+                subscription_service=PLAN_SERVICES[rubric_provider],
+                subscription_source="automatic_subscription",
+            )
+        reports[name] = report
+    return reports
 
 
 def auto_plan(exams, **options):

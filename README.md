@@ -1,34 +1,38 @@
-# nonsul-review
+# 서술형 채점실 · Nonsul Grader
 
 **강사가 검수하는 범용 서술형 채점 프로그램.** 데스크톱 앱에서 문제와 학생 답안을 열고, 직접 작성하거나 AI로 생성한 채점 기준을 적용해 항목별 등급·근거·확신도를 확인할 수 있습니다. 같은 채점 엔진을 명령줄에서도 실행할 수 있습니다.
 
+화면의 **서술형 채점실**과 실행 파일의 **Nonsul Grader**는 같은 앱입니다. 데스크톱 배포 버전은 0.1.4이며, 채점 엔진의 Python 패키지 이름과 버전은 `nonsul-review` 0.2.0입니다.
+
 ## 앱 내려받기
 
-[Mac·Windows 공개 다운로드](https://github.com/dokim111/nonsul-review/releases/tag/desktop-v0.1.3)에서 컴퓨터에 맞는 ZIP을 받으세요. 압축을 모두 풀면 별도 Python 설치 없이 사용할 수 있습니다.
+[Mac·Windows 공개 다운로드](https://github.com/dokim111/nonsul-review/releases/tag/desktop-v0.1.4)에서 컴퓨터에 맞는 ZIP을 받으세요. 압축을 모두 풀면 별도 Python 설치 없이 사용할 수 있습니다.
 
 | 컴퓨터 | 받을 파일 | 열 파일 |
 |---|---|---|
-| Apple Silicon Mac (M 시리즈) | [macOS-arm64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.3/Nonsul-Grader-macOS-arm64.zip) | Nonsul Grader.app |
-| Intel Mac | [macOS-x86_64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.3/Nonsul-Grader-macOS-x86_64.zip) | Nonsul Grader.app |
-| Windows x64 | [Windows-x64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.3/Nonsul-Grader-Windows-x64.zip) | Nonsul Grader 폴더의 Nonsul Grader.exe |
+| Apple Silicon Mac (M 시리즈) | [macOS-arm64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.4/Nonsul-Grader-macOS-arm64.zip) | Nonsul Grader.app |
+| Intel Mac | [macOS-x86_64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.4/Nonsul-Grader-macOS-x86_64.zip) | Nonsul Grader.app |
+| Windows x64 | [Windows-x64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.4/Nonsul-Grader-Windows-x64.zip) | Nonsul Grader 폴더의 Nonsul Grader.exe |
 
 ### 한 반을 자동 채점하려면
 
-1. 압축을 풀어 앱을 열고 **시험지 전체 채점 → 시험 자동채점**을 누릅니다. **전체 시험지**와 **반 전체 답안 합본** PDF를 고른 뒤 결과 폴더를 선택합니다. 강사 배점표는 있으면 추가합니다. 배점표가 없으면 앱이 시험지의 각 대문항에서 평가 기준을 만들어 반 전체에 공통 적용합니다.
-2. **학생당 쪽 수**는 이름·수험번호·원본의 쪽 번호로 나눌 때는 비워 둡니다. 실제로 모든 학생에게 같은 장수의 답안지를 나눠줬다면 해당 수를 입력합니다. 이름 없는 뒷장, 중복 이름, 누락으로 귀속이 불분명한 쪽은 검토 목록에 표시됩니다. 전체 시험지에 인쇄된 만점이 우선입니다. 문항에 만점이 없을 때 적용할 앱 기준도 화면에서 정할 수 있습니다.
-3. **채점 지침**은 예시에서 선택하거나 강사가 직접 입력합니다. **전사·기준**에 사용할 생성 모델과 **판단**에 사용할 **Jev** 또는 **Gemini Decisions**를 선택합니다. **서술형 피드백 생성**을 켜면 학생·문항별 첨삭 초안이 추가됩니다. 계정을 연결한 경우 생성 작업은 ChatGPT 구독이 기본입니다. 다른 생성 모델을 사용하려면 개발자 API를 명시적으로 고릅니다. 화면에서 실행 경로를 확인한 뒤 **자동채점 실행**을 한 번 누릅니다.
+1. ZIP을 모두 풀고 Mac에서는 **Nonsul Grader.app**을 응용 프로그램 폴더로 옮긴 뒤 실행하세요. Windows에서는 풀어낸 **Nonsul Grader** 폴더 안의 실행 파일을 엽니다. 첫 화면의 **시험 자동채점**에서 시험지와 반 전체 답안 PDF를 선택합니다. 채점기준표가 있으면 추가하고, 없으면 앱이 대문항별로 루브릭을 만들어 반 전체에 적용합니다.
+2. **계정 연결**에서 사용할 개인 구독을 고릅니다. 아직 로그인하지 않았으면 구독 연결부터 안내합니다. **전사·기준**과 선택 사항인 **피드백**에 같은 구독을 쓸 수 있습니다. 판단 API의 등급·근거·선택 확률이 필요하면 **Jev** 또는 **Gemini Decisions**를, API 키 없이 진행하려면 **선택한 구독으로 채점 · 확률 미제공**을 고릅니다.
+3. **명단·쪽 수 설정**에서 선택 사항인 학생 명단을 넣고, 모두 같은 장수로 제출했을 때만 학생당 쪽 수를 입력하세요. 총 쪽 수와 수험번호 위치가 맞지 않으면 원본을 대조합니다. **채점 지침**은 자유롭게 작성하거나 부분점수·변별 예시를 고칠 수 있습니다. **자동채점 실행**에서 사용할 경로를 확인합니다.
 
-   | 작업 | 자동 실행에 사용하는 경로 |
+   | 개인 계정 | 생성 작업과 구독 등급 제안을 사용하는 방법 |
    |---|---|
-   | 스캔 전사, 대문항별 채점기준 생성 | ChatGPT 구독의 계정 모델 또는 OpenAI·Claude·Gemini 개발자 API |
-   | 항목별 점수·판단 근거·미보정 확률 | Jev API 또는 Gemini Decisions API |
-   | 선택한 학생·문항별 피드백 | 위 생성 경로와 동일하게 쓰거나 별도 선택. API 기본 모델은 GPT-6.2 Sol, Claude Opus 5.5, Gemini Neon |
-   | Claude·Gemini 개인 구독 | **구독 채점**과 **구독으로 전사**에서 공식 채팅에 파일을 첨부하고 응답을 앱으로 가져오는 경로 |
+   | ChatGPT | 공식 브라우저로 로그인하고 계정에 표시된 모델을 고릅니다. 채점실에서 직접 실행합니다. |
+   | Google AI | 공식 Antigravity CLI가 설치된 개인 기기에서 Google 계정을 연결하고 계정에 제공된 Gemini 모델을 고릅니다. 이미지 전사는 해당 세션의 이미지 지원 여부를 확인합니다. |
+   | Claude | 공식 Claude Desktop에 채점실 도구를 한 번 등록합니다. 사용자가 Claude 대화에서 회차 지시를 보내면 Claude가 앱에서 할 일을 받아 결과를 돌려줍니다. 별도 답안별 JSON 파일 교환이 필요 없습니다. |
+   | 개발자 API | 생성에는 OpenAI·Google·Anthropic 중 직접 선택한 API를, 판단에는 Jev·Gemini Decisions를 쓸 수 있습니다. 구독 오류가 나면 해당 경로에서 알려줍니다. API로 바꾸려면 사용자가 선택합니다. |
 
 4. 앱이 학생별 원본 PDF를 분리하고 대문항별 작업을 병렬로 수행합니다. 한 문항의 루브릭은 학생들이 공유합니다. 보류·요청 오류가 있을 때도 처리 가능한 문항을 계속 채점합니다. **진행과 예외 → 선택 예외 원본·수정**에서 해당 쪽만 대조한 뒤 같은 파일·설정·결과 폴더로 다시 실행하면 이미 검증된 판정을 재사용합니다.
 5. 결과 폴더에서 **문항별_채점기준.md**, **반성적표.csv**, **시험결과.json**, **검토목록.json**을 확인합니다. 피드백을 켰다면 **학생별_피드백_초안** 폴더도 생성됩니다. **시험 결과·피드백 열기**로 원문·판정 근거를 확인한 뒤 강사가 점수를 확정합니다. 첨삭 시간 비교는 **첨삭 시간 측정**에서 수기/앱 보조 조건을 따로 기록합니다.
 
-처음 설정한다면 [계정과 API 키 등록](docs/api-setup.md)을 보세요. [조교용 상세 사용 안내](docs/desktop-app.md)에는 실제 데이터의 배점이 다르거나 앞·뒷면이 누락됐을 때의 처리와 별도 문제지가 없는 경우의 대안도 있습니다. 외부 호출 없이 기존 결과를 보려면 **시험 결과 JSON 열기**, 기능을 둘러보려면 **시험지 예제**를 선택하세요.
+**v0.1.3에서 고정 장수로 이미 채점했다면** 중간에 한 장이라도 빠진 반은 v0.1.4에서 원본으로 다시 열어 학생별 쪽 범위와 총점을 대조하세요. 저장된 이전 성적표에는 당시의 쪽 배정이 남습니다.
+
+처음 설정한다면 [구독 연결 안내](docs/subscription-plans.md)와 [계정과 API 키 등록](docs/api-setup.md)을 보세요. [조교용 상세 사용 안내](docs/desktop-app.md)에는 실제 데이터의 배점이 다르거나 앞·뒷면이 누락됐을 때의 처리와 별도 문제지가 없는 경우의 대안도 있습니다. 첫 화면 **다른 시작 방법**에서 외부 호출 없이 기존 결과를 보려면 **시험 결과 JSON 열기**, 기능을 둘러보려면 **시험지 예제**를 선택하세요.
 
 [3문항 시험지와 11쪽 합본으로 따라 하기](examples/classroom-auto/README.md) · [시험지 PDF](examples/classroom-auto/exam.pdf) · [답안 합본 PDF](examples/classroom-auto/answers.pdf)
 

@@ -8,7 +8,7 @@ import secrets
 from copy import deepcopy
 
 from .common import blocks, clean_id, digest
-from .exam import _class_inputs, _report
+from .exam import _class_inputs, _report, completion_holds
 from .exam_workspace import check_result
 from .scoring import INSTRUCTIONS, REVIEW, totals
 
@@ -27,7 +27,7 @@ IDENTITY_LINE = re.compile(
 )
 
 
-def _anonymous_blocks(text, names):
+def anonymous_blocks(text, names):
     visible = {}
     for key, value in blocks(text).items():
         # Keep block references stable even when a heading contains identifying metadata.
@@ -60,7 +60,7 @@ def _make(exams, provider, model, nonce, roster_names=()):
             qid = clean_id(q["id"])
             students[sid][qid] = {
                 "rubric_id": rid,
-                "answer_blocks": _anonymous_blocks(q["answer"], names),
+                "answer_blocks": anonymous_blocks(q["answer"], names),
             }
             local[sid][qid] = (name, q, rubric)
     # A run also binds the local roster and unredacted input. Only its salted digest leaves the app.
@@ -201,6 +201,71 @@ def _score(rubric, q, decision, allowed, packet, route, actual_model):
     }
 
 
+PLAN_SERVICES = {"chatgpt-plan": "chatgpt", "google-plan": "gemini", "claude-plan": "claude"}
+PLAN_ROUTES = {
+    "chatgpt-plan": "chatgpt-subscription",
+    "google-plan": "google-antigravity-subscription",
+    "claude-plan": "claude-desktop-mcp",
+}
+QUESTION_TASK = (
+    INSTRUCTIONS + "고정 루브릭의 모든 평가항목에 등급 하나와 답안 근거 단락 ID 하나를 지정하세요. "
+    "판정할 수 없으면 level은 review, 근거가 없으면 evidence는 absent입니다. "
+    "아래 response_example 형태로 request_id를 그대로 돌려주고 items에는 실제 항목 ID를 "
+    "각각 한 번씩 넣으세요. 점수와 확률은 쓰지 마세요."
+)
+
+
+def grade_subscription_question(rubric, question, provider, model, generator, roster_names=()):
+    """Ask the connected subscription to select levels; derive points with the importer's rules."""
+    service = PLAN_SERVICES[provider]
+    visible = anonymous_blocks(question["answer"], roster_names)
+    packet = {
+        "type": "subscription_question_grading_v1",
+        "rubric": {k: rubric[k] for k in ("problem", "maximum", "items")},
+        "reference": rubric.get("reference", ""),
+        "source_context": rubric.get("source_context", []),
+        "policy": rubric.get("policy", ""),
+        "answer_blocks": visible,
+    }
+    run_id = digest([provider, model, packet])
+    packet["request_id"] = run_id
+    packet["response_example"] = {
+        "request_id": run_id,
+        "items": {"<평가항목 ID>": {"level": "<등급 ID>", "evidence": "<단락 ID 또는 absent>"}},
+    }
+    meta = {}
+    if visible:
+        reply, meta = generator(provider, QUESTION_TASK, packet)
+        reply = parse_chat_json(reply)
+        _members(reply, ("request_id", "items"), "구독 등급 제안")
+        if reply["request_id"] != run_id:
+            raise ValueError("구독 응답이 이 문항의 요청과 일치하지 않습니다.")
+        if (
+            not isinstance(meta, dict)
+            or meta.get("provider") != provider
+            or meta.get("requested_model") != model
+            or meta.get("route") != PLAN_ROUTES[provider]
+        ):
+            raise ValueError("현재 연결한 구독과 응답의 실행 정보가 일치하지 않습니다.")
+        selected = reply["items"]
+    else:
+        selected = {item["id"]: {"level": REVIEW, "evidence": "absent"} for item in rubric["items"]}
+    actual = meta.get("response_model")
+    if actual is not None and (not isinstance(actual, str) or len(actual) > 150):
+        raise ValueError("응답 모델 표기를 확인하세요.")
+    score = _score(
+        rubric,
+        question,
+        selected,
+        visible,
+        {"service": service, "requested_model": model, "run_id": run_id},
+        meta.get("route", "empty_answer_no_request"),
+        actual,
+    )
+    score["latency_seconds"] = meta.get("latency_seconds")
+    return score
+
+
 def validate_subscription_request(exams, packet, *, roster_names=()):
     """Validate a saved request against the active roster, inputs and fixed rubrics."""
     packet = parse_chat_json(packet)
@@ -260,7 +325,7 @@ def import_subscription_response(
                 }
             )
         name = next(iter(questions.values()))[0]
-        result = _report(rows)
+        result = _report(rows, completion_hold_reasons=completion_holds(exams[name]))
         result.update(
             grading_route="subscription_chat",
             subscription_service=packet["service"],

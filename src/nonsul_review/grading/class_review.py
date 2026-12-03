@@ -16,6 +16,8 @@ def review_items(results):
     for name, result in results.items():
         if result["status"] == "expert_final":
             continue
+        for reason in result.get("completion_hold_reasons", []):
+            held.append((name, "", "", "총점 보류 · " + reason, None))
         for row in result["questions"]:
             qid = row["id"]
             score = row["score"]
@@ -120,7 +122,10 @@ def open_class_review(exam):
         picked = table.selection()
         if not picked:
             return
-        name, qid, rid, _, _ = rows[int(picked[0])]
+        name, qid, rid, reason, _ = rows[int(picked[0])]
+        if not qid:
+            messagebox.showinfo("시험지 원본 확인", f"{name} · {reason}", parent=win)
+            return
         win.destroy()
         exam.change_student(name)
         exam.phase.select(2)

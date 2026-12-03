@@ -124,20 +124,29 @@ class ExamWorkspace:
         """Show all three inputs and the active editor together, including on a fresh exam."""
         title = ttk.Frame(sources)
         title.pack(fill="x", pady=(2, 8))
-        ttk.Label(title, text="시험 자료 준비", style="Summary.TLabel").pack(side="left")
-        self.button(title, "새 시험 시작", self.new_exam, side="right")
-        self.button(title, "시험지 예제", self.load_demo, side="right")
-        self.button(title, "시험 결과 JSON 열기", self.open_result, side="right")
+        self.button(title, "시험 자동채점", self.auto_class, primary=True)
+        choices = ttk.Menubutton(title, text="다른 시작 방법")
+        choices.pack(side="right")
+        menu = tk.Menu(choices, tearoff=False)
+        choices.configure(menu=menu)
+        for label, callback in (
+            ("문제지 없이 배점표로 시작", self.quick_class),
+            ("시험지 예제", self.load_demo),
+            ("시험 결과 JSON 열기", self.open_result),
+            ("새 시험 시작", self.new_exam),
+        ):
+            menu.add_command(label=label, command=lambda f=callback: self.guarded(f))
+        ttk.Label(title, text="시험지와 반 전체 답안으로 시작", style="Hint.TLabel").pack(
+            side="left", padx=7
+        )
 
         cards = ttk.Frame(sources)
         cards.pack(fill="x", pady=(0, 9))
         panel = ttk.Frame(sources)
         action = ttk.Frame(sources)
         action.pack(side="bottom", fill="x", pady=(8, 0))
-        self.button(action, "시험 자동채점", self.auto_class, primary=True)
-        self.button(action, "한 반 빠른 채점", self.quick_class)
         self.prepare_button = self.button(
-            action, "문항 나누기 · 배정 확인 →", self.prepare, side="right"
+            action, "직접 편집한 자료 적용", self.prepare, side="right"
         )
         panel.pack(fill="both", expand=True)
         panel.rowconfigure(0, weight=1)
@@ -665,7 +674,7 @@ class ExamWorkspace:
     def current(self):
         if self.binding != self.signature() or self.active not in self.exams:
             raise ValueError(
-                "시험 자료가 변경됐습니다. ‘문항 나누기 · 배정 확인’을 다시 눌러 주세요."
+                "시험 자료가 변경됐습니다. ‘직접 편집한 자료 적용’을 다시 눌러 주세요."
             )
         return self.exams[self.active]
 
@@ -924,11 +933,16 @@ class ExamWorkspace:
             state = "강사 확정" if result["status"] == "expert_final" else "채점 제안"
             source = " · 오프라인 예제" if result.get("is_demo") else ""
             if result.get("grading_route") == "subscription_chat":
-                source = (
-                    " · ChatGPT 구독 연결"
-                    if result.get("subscription_source") == "official_chatgpt_account_client"
-                    else " · 구독 채팅 (사용자 제출)"
-                )
+                kind = result.get("subscription_source")
+                if kind == "automatic_subscription":
+                    service = {"chatgpt": "ChatGPT", "gemini": "Google", "claude": "Claude"}.get(
+                        result.get("subscription_service"), "구독 모델"
+                    )
+                    source = f" · {service} 구독 채점 · 확률 미제공"
+                elif kind == "official_chatgpt_account_client":
+                    source = " · ChatGPT 구독 연결"
+                else:
+                    source = " · 구독 채팅 (사용자 제출)"
             self.report.set(
                 f"{self.active} · {state} {total} · 완결 {result['complete']}/{len(result['questions'])}문항{source}"
             )

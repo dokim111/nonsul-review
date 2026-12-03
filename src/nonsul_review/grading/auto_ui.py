@@ -9,12 +9,19 @@ from queue import Empty, Queue
 from threading import Event
 from tkinter import filedialog, messagebox, ttk
 
-from .chatgpt_plan import PlanGenerator
+from . import plan_connections_ui
 from .common import load
 from .exam_input import TEXT_EXTENSIONS, preview_png
 from .providers import GEN, KEY, generate
 
 PLAN = "ChatGPT 개인 구독"
+PLANS = {
+    PLAN: "chatgpt-plan",
+    "Google AI 개인 구독 · Antigravity": "google-plan",
+    "Claude 개인 구독 · Claude Desktop": "claude-plan",
+}
+SAME = "전사·기준과 동일"
+PLAN_JUDGE = "선택한 구독으로 채점 · 확률 미제공"
 POLICIES = (
     "자동 (추가 지침 없음)",
     "자신감 증진을 위해 타당한 풀이 과정에 부분점수를 주세요.",
@@ -22,7 +29,7 @@ POLICIES = (
     "직접 입력",
 )
 ROUTES = {
-    PLAN: "chatgpt-plan",
+    **PLANS,
     "Claude Opus 5.5 · API": "anthropic",
     "Gemini Neon · API": "gemini",
     "GPT-6.2 Sol · API": "openai",
@@ -30,6 +37,7 @@ ROUTES = {
 JUDGES = {
     "Jev · 판단 API": ("jev", "jev-latest"),
     "Gemini Decisions · 판단 API": ("gemini", "gemini-decision-1"),
+    PLAN_JUDGE: ("plan", None),
 }
 TITLES = {
     "paper": "시험지",
@@ -38,6 +46,12 @@ TITLES = {
     "output": "결과 저장 폴더",
 }
 ROLES = {"paper": "시험지", "answer": "답안", "teacher": "채점 기준표", "guide": "채점 기준표"}
+
+
+class NeedsConnection(ValueError):
+    def __init__(self, role):
+        super().__init__("‘구독 연결·모델’에서 사용할 계정과 모델을 먼저 선택하세요.")
+        self.role = role
 
 
 def open_local(path):
@@ -63,26 +77,25 @@ class AutoExamDialog:
         self.exam, self.desk = exam, exam.desk
         self.window = win = tk.Toplevel(exam.root)
         win.title("시험 자동채점")
-        win.geometry("720x510")
+        win.geometry("750x505")
         win.minsize(550, 440)
         win.transient(exam.root)
         self.queue, self.cancel = Queue(), Event()
         self.result = None
         self.running = False
         self.last_files = {}
-        session = getattr(self.desk, "chatgpt_plan_session", None)
-        model = getattr(self.desk, "chatgpt_plan_model", None)
-        current = (
-            PlanGenerator(session, model)
-            if session and getattr(session, "access", None) and model
-            else None
+        self.plans = {}
+        self.host_session = None
+        self.host_action = None
+        default_plan = next(
+            (
+                label
+                for label, code in PLANS.items()
+                if plan_connections_ui.connected_plan(self.desk, code)
+            ),
+            PLAN,
         )
-        self.plans = {"main": current, "feedback": current}
-        default_api = next(
-            (name for name, p in ROUTES.items() if p == self.desk.provider()),
-            "Claude Opus 5.5 · API",
-        )
-        self.generation = tk.StringVar(win, PLAN if current else default_api)
+        self.generation = tk.StringVar(win, default_plan)
         self.judge = tk.StringVar(
             win,
             next(
@@ -90,11 +103,14 @@ class AutoExamDialog:
                 next(iter(JUDGES)),
             ),
         )
+        self.roster = tk.StringVar(win)
+        self.input_summary = tk.StringVar(win)
+        self.input_dialog = None
         self.pages = tk.StringVar(win)
         self.default_maximum = tk.StringVar(win, "10")
         self.policy = tk.StringVar(win, POLICIES[0])
         self.feedback = tk.BooleanVar(win, False)
-        self.feedback_route = tk.StringVar(win, "전사·기준과 동일")
+        self.feedback_route = tk.StringVar(win, SAME)
         self.files = {k: tk.StringVar(win) for k in TITLES}
         self.files["output"].set(str(Path.home() / "Documents" / "서술형 채점 결과"))
         self.status = tk.StringVar(win)
@@ -119,17 +135,26 @@ class AutoExamDialog:
         self.tabs.add(self.progress, text="진행과 예외")
         self.build_form()
         self.build_progress()
-        for var in (self.generation, self.feedback, self.feedback_route):
+        for var in (self.generation, self.feedback, self.feedback_route, self.judge):
             var.trace_add("write", self.show_routes)
+        for var in (self.pages, self.roster, self.default_maximum):
+            var.trace_add("write", self.show_input_summary)
+        self.show_input_summary()
         self.show_routes()
         win.protocol("WM_DELETE_WINDOW", self.close)
 
     def build_form(self):
         from .exam_ui import FILE_TYPES
 
-        f = self.form
+        shell = self.form
+        shell.columnconfigure(0, weight=1)
+        f = ttk.Frame(shell, padding=(7, 3))
+        f.grid(row=0, column=0, sticky="ew", pady=(0, 5))
         f.columnconfigure(1, weight=1)
-        for i, (key, name) in enumerate(TITLES.items()):
+        documents = f
+        doc_heading = ttk.Label(f, text="시험 자료", style="Summary.TLabel")
+        doc_heading.grid(row=0, column=0, columnspan=3, sticky="w")
+        for i, (key, name) in enumerate(TITLES.items(), 1):
             ttk.Label(f, text=name).grid(row=i, column=0, sticky="w")
             ttk.Entry(f, textvariable=self.files[key], width=24).grid(
                 row=i, column=1, sticky="ew", padx=4
@@ -149,41 +174,41 @@ class AutoExamDialog:
             ttk.Button(f, text="폴더 선택" if key == "output" else "파일 선택", command=pick).grid(
                 row=i, column=2, sticky="ew"
             )
-        extra = ttk.Frame(f)
-        extra.grid(row=4, column=0, columnspan=3, sticky="ew", pady=6)
-        ttk.Label(extra, text="학생당 쪽 수 (빈칸 자동)").pack(side="left")
-        ttk.Entry(extra, textvariable=self.pages, width=4).pack(side="left", padx=3)
-        ttk.Label(extra, text="미표기 문항 만점 (앱 기준)").pack(side="left")
-        ttk.Combobox(extra, textvariable=self.default_maximum, values=("10", "보류"), width=5).pack(
-            side="left", padx=3
+        ttk.Label(f, text="학생 배정·배점").grid(row=5, column=0, sticky="w", pady=2)
+        ttk.Label(f, textvariable=self.input_summary, style="Hint.TLabel").grid(
+            row=5, column=1, padx=4, sticky="w"
         )
+        ttk.Button(f, text="명단·쪽 수 설정", command=self.input_settings).grid(row=5, column=2)
+        f = ttk.Frame(shell, padding=(7, 3))
+        f.grid(row=1, column=0, sticky="ew")
+        f.columnconfigure(1, weight=1)
+        models_heading = ttk.Label(f, text="모델과 채점 방식", style="Summary.TLabel")
+        models_heading.grid(row=0, column=0, columnspan=3, sticky="w")
         for i, (label, var, values) in enumerate(
-            (("점수 판단", self.judge, JUDGES), ("전사·기준 생성", self.generation, ROUTES)), 5
+            (("전사·기준 생성", self.generation, ROUTES), ("점수 판단", self.judge, JUDGES)), 1
         ):
             ttk.Label(f, text=label).grid(row=i, column=0, sticky="w")
             ttk.Combobox(f, textvariable=var, values=list(values), state="readonly").grid(
                 row=i, column=1, sticky="ew", padx=4
             )
-        ttk.Button(f, text="구독 연결·모델", command=lambda: self.connect("main")).grid(
-            row=6, column=2
+        self.main_connect = ttk.Button(
+            f, text="구독 연결·모델", command=lambda: self.connect("main")
         )
+        self.main_connect.grid(row=1, column=2, sticky="ew")
         ttk.Checkbutton(f, text="서술형 피드백 생성", variable=self.feedback).grid(
-            row=7, column=0, sticky="w"
+            row=3, column=0, sticky="w"
         )
-        self.fb_choice = ttk.Combobox(
-            f, textvariable=self.feedback_route, values=["전사·기준과 동일", *ROUTES]
-        )
-        self.fb_choice.grid(row=7, column=1, sticky="ew", padx=4)
+        self.fb_choice = ttk.Combobox(f, textvariable=self.feedback_route, values=[SAME, *ROUTES])
+        self.fb_choice.grid(row=3, column=1, sticky="ew", padx=4)
         self.fb_connect = ttk.Button(
             f, text="구독 연결·모델", command=lambda: self.connect("feedback")
         )
-        self.fb_connect.grid(row=7, column=2)
-        ttk.Button(f, text="API 키 등록", command=lambda: self.desk.accounts()).grid(
-            row=5, column=2
-        )
-        ttk.Label(f, text="채점 지침 · 고정표 우선").grid(row=8, column=0, sticky="w")
+        self.fb_connect.grid(row=3, column=2, sticky="ew")
+        self.judge_info = ttk.Button(f)
+        self.judge_info.grid(row=2, column=2, sticky="ew")
+        ttk.Label(f, text="채점 지침 · 고정표 우선").grid(row=4, column=0, sticky="w")
         self.policy_choice = ttk.Combobox(f, textvariable=self.policy, values=POLICIES, width=24)
-        self.policy_choice.grid(row=8, column=1, sticky="ew", padx=4)
+        self.policy_choice.grid(row=4, column=1, sticky="ew", padx=4)
 
         def edit_policy(_event):
             if self.policy.get() == POLICIES[-1]:
@@ -191,12 +216,81 @@ class AutoExamDialog:
                 self.policy_choice.focus_set()
 
         self.policy_choice.bind("<<ComboboxSelected>>", edit_policy)
-        ttk.Button(f, text="구독 채팅 안내", command=self.manual).grid(row=8, column=2)
+        ttk.Button(f, text="사용 경로 안내", command=self.manual).grid(row=4, column=2)
+
+        def fit_form(event):
+            if event.widget is self.window:
+                compact = event.height < 505
+                shell.configure(padding=(3, 0) if compact else 7)
+                for frame, heading in ((documents, doc_heading), (f, models_heading)):
+                    frame.configure(padding=(3, 0) if compact else (7, 3))
+                    if compact:
+                        heading.grid_remove()
+                    else:
+                        heading.grid()
+
+        self.window.bind("<Configure>", fit_form, add="+")
+
+    def show_input_summary(self, *_args):
+        pages = self.pages.get().strip()
+        maximum = self.default_maximum.get().strip()
+        parts = [
+            "학생당 " + pages + "쪽" if pages else "자동 배정",
+            "명단 있음" if self.roster.get() else "명단 없음",
+        ]
+        parts.append("미표기 " + (maximum + "점" if maximum and maximum != "보류" else "보류"))
+        self.input_summary.set(" · ".join(parts))
+
+    def input_settings(self):
+        if self.input_dialog and self.input_dialog.winfo_exists():
+            self.input_dialog.lift()
+            return
+        win = self.input_dialog = tk.Toplevel(self.window)
+        win.title("학생 명단과 배정 설정")
+        win.transient(self.window)
+        f = ttk.Frame(win, padding=14)
+        f.pack(fill="both", expand=True)
+        f.columnconfigure(1, weight=1)
+        ttk.Label(f, text="학생 명단 · 선택").grid(row=0, column=0, sticky="w")
+        ttk.Entry(f, textvariable=self.roster, width=26).grid(row=0, column=1, sticky="ew", padx=4)
+
+        def pick_roster():
+            path = filedialog.askopenfilename(
+                parent=win,
+                title="학생 명단 선택",
+                filetypes=[("학생 명단", ("*.csv", "*.tsv", "*.md", "*.txt"))],
+            )
+            if path:
+                self.roster.set(path)
+
+        ttk.Button(f, text="파일 선택", command=pick_roster).grid(row=0, column=2)
+        ttk.Label(
+            f, text="수험번호와 이름이 있는 명단을 원본 대조에 사용합니다.", style="Hint.TLabel"
+        ).grid(row=1, column=0, columnspan=3, sticky="w", pady=(2, 10))
+        ttk.Label(f, text="학생당 쪽 수").grid(row=2, column=0, sticky="w")
+        ttk.Entry(f, textvariable=self.pages, width=8).grid(row=2, column=1, sticky="w", padx=4)
+        ttk.Label(
+            f,
+            text="모든 학생의 장수가 같을 때만 입력하세요. 빈칸이면 자동으로 배정합니다.",
+            wraplength=380,
+            style="Hint.TLabel",
+        ).grid(row=3, column=0, columnspan=3, sticky="w", pady=(2, 10))
+        ttk.Label(f, text="미표기 문항 만점").grid(row=4, column=0, sticky="w")
+        ttk.Combobox(f, textvariable=self.default_maximum, values=("10", "보류"), width=7).grid(
+            row=4, column=1, sticky="w", padx=4
+        )
+        ttk.Button(f, text="적용", command=win.destroy, style="Primary.TButton").grid(
+            row=5, column=2, pady=(12, 0)
+        )
+        win.grab_set()
 
     def build_progress(self):
         f = self.progress
         self.stage = tk.StringVar(self.window, "실행하면 진행 단계와 확인할 예외가 표시됩니다.")
         ttk.Label(f, textvariable=self.stage, wraplength=520).pack(anchor="w", pady=3)
+        self.host_action = ttk.Button(
+            f, text="Claude Desktop에서 계속", command=self.claude_handoff
+        )
         bar = ttk.Frame(f)
         bar.pack(side="bottom", fill="x")
         self.fix_button = ttk.Button(bar, text="선택 예외 원본·수정", command=self.fix_issue)
@@ -225,67 +319,102 @@ class AutoExamDialog:
         self.issues.bind("<Double-1>", lambda _e: self.fix_issue())
 
     def route(self, role):
-        shared = role == "main" or self.feedback_route.get() == "전사·기준과 동일"
-        code = ROUTES[self.generation.get() if shared else self.feedback_route.get()]
-        if code == "chatgpt-plan":
-            call = self.plans["main" if shared else "feedback"]
+        main = role == "main" or self.feedback_route.get() == SAME
+        code = ROUTES[self.generation.get() if main else self.feedback_route.get()]
+        if code in PLANS.values():
+            call = self.plans.get(("main" if main else role, code))
+            if call is None or getattr(getattr(call, "session", None), "closed", False):
+                call = plan_connections_ui.connected_plan(self.desk, code)
             return code, getattr(call, "model", None), call
         return code, GEN[code], generate
+
+    def describe(self, role):
+        code, model, _ = self.route(role)
+        if code == "claude-plan":
+            return "Claude Desktop 구독 · 공식 대화에서 모델 선택"
+        if code in PLANS.values():
+            return "개인 구독 · " + (model or "계정 연결 후 선택")
+        return "개발자 API · " + model
 
     def show_routes(self, *_args):
         enabled = self.feedback.get()
         self.fb_choice.configure(state="readonly" if enabled else "disabled")
-        self.fb_connect.state(
-            ["!disabled"] if enabled and self.feedback_route.get() == PLAN else ["disabled"]
+        main_plan = self.generation.get() in PLANS
+        self.main_connect.configure(
+            text="계정 연결·모델" if main_plan else "API 키 등록",
+            command=lambda: (
+                self.connect("main")
+                if self.generation.get() in PLANS
+                else self.desk.accounts(self.route("main")[0])
+            ),
         )
-
-        def name(role):
-            code, model, _ = self.route(role)
-            return (
-                ("개인 구독 · " + (model or "계정 연결 후 선택"))
-                if code == "chatgpt-plan"
-                else "개발자 API · " + model
+        self.fb_connect.state(
+            ["!disabled"] if enabled and self.feedback_route.get() != SAME else ["disabled"]
+        )
+        self.fb_connect.configure(
+            text="API 키 등록"
+            if enabled and self.feedback_route.get() not in (SAME, *PLANS)
+            else "계정 연결·모델",
+            command=lambda: (
+                self.connect("feedback")
+                if self.feedback_route.get() in PLANS
+                else self.desk.accounts(self.route("feedback")[0])
+            ),
+        )
+        if self.judge.get() == PLAN_JUDGE:
+            self.judge_info.configure(text="구독 채점 안내", command=self.manual)
+        else:
+            self.judge_info.configure(
+                text="API 키 등록",
+                command=lambda: self.desk.accounts(JUDGES[self.judge.get()][0]),
             )
-
         self.details.set(
             "전사·기준  "
-            + name("main")
+            + self.describe("main")
             + "\n피드백  "
-            + (name("feedback") + " · 채점된 학생·문항별 추가 생성" if enabled else "사용 안 함")
+            + (self.describe("feedback") + " · 학생·문항별 추가 생성" if enabled else "사용 안 함")
         )
-
         if not self.running:
-            plan_models = [
-                model or "계정 연결 필요"
-                for role in (("main", "feedback") if enabled else ("main",))
-                for code, model, _ in [self.route(role)]
-                if code == "chatgpt-plan"
-            ]
-            if plan_models:
-                short = " · ".join(dict.fromkeys(plan_models))
-                self.status.set("구독 모델  " + (short if len(short) < 32 else short[:28] + "…"))
+            if self.judge.get() == PLAN_JUDGE and not main_plan:
+                self.status.set("구독 채점은 전사·기준 생성에서 개인 구독을 선택하세요.")
+            elif main_plan:
+                value = self.route("main")[1] or "계정 연결 필요"
+                self.status.set("구독 모델  " + (value if len(value) < 30 else value[:27] + "…"))
             else:
-                self.status.set("피드백 · 학생·문항별 추가 생성" if enabled else "")
+                self.status.set("개발자 API 사용")
 
-    def connect(self, role):
-        from .chatgpt_plan_ui import with_chatgpt_plan
-
+    def connect(self, role, then=None):
         if self.running:
+            return
+        var = self.generation if role == "main" else self.feedback_route
+        label = var.get()
+        if label == SAME and role == "feedback":
+            return self.connect("main", then)
+        code = PLANS.get(label)
+        if not code:
             return
 
         def connected(call):
-            self.plans[role] = call
-            (self.generation if role == "main" else self.feedback_route).set(PLAN)
+            if not self.window.winfo_exists():
+                return
+            self.plans[role, code] = call
             self.show_routes()
+            if then and var.get() == label:
+                self.window.after_idle(then)
 
-        with_chatgpt_plan(self.desk, self.window, connected)
+        plan_connections_ui.connect_plan(self.desk, self.window, code, connected)
 
     def manual(self):
         messagebox.showinfo(
-            "공식 구독 채팅",
-            "Claude 또는 Gemini 구독 계정으로 자료를 직접 주고받으려면 ‘한 반 빠른 채점’을 여세요. 원본 확인에서 ‘구독으로 전사’, 문항 확인에서 ‘구독 채점’을 선택해 공식 채팅에 파일을 첨부합니다.",
+            "구독과 판단 API",
+            "ChatGPT와 Google AI 구독은 연결한 계정에서 전사·채점 기준·피드백을 생성합니다. Google은 이 컴퓨터의 Antigravity를 사용합니다. Claude 구독은 Claude Desktop에서 한 회차의 시작 문구를 보내고 요청한 도구를 승인하면 같은 시험에 응답을 돌려줍니다.\n\n"
+            "문항별 점수와 선택 확률을 원하면 Jev 또는 Gemini Decisions의 판단 API 키를 등록하세요. API 키 없이 점수 제안을 받으려면 ‘선택한 구독으로 채점’을 고르세요. 구독 채점에는 판단 확률이 제공되지 않습니다.",
             parent=self.window,
         )
+
+    def claude_handoff(self):
+        if self.host_session and not self.host_session.closed:
+            plan_connections_ui.show_claude_handoff(self.desk, self.window, self.host_session)
 
     def options(self):
         paths = {
@@ -312,9 +441,23 @@ class AutoExamDialog:
         judge, model = JUDGES[self.judge.get()]
         gp, gm, gc = self.route("main")
         fp, fm, fc = self.route("feedback") if self.feedback.get() else (None, None, None)
-        if (gp == "chatgpt-plan" and gc is None) or (fp == "chatgpt-plan" and fc is None):
-            raise ValueError("‘구독 연결·모델’에서 사용할 계정과 모델을 먼저 선택하세요.")
+        if judge == "plan":
+            if gp not in PLANS.values():
+                raise ValueError(
+                    "구독으로 채점하려면 전사·기준 생성에서 사용할 개인 구독을 선택하세요."
+                )
+            model = gm
+        for role, code, fn in (("main", gp, gc), ("feedback", fp, fc)):
+            if code in PLANS.values() and fn is None:
+                raise NeedsConnection(role)
+        if gp == fp == "claude-plan":
+            fm, fc = gm, gc
+        roster_name = self.roster.get().strip()
+        roster = Path(roster_name).expanduser() if roster_name else None
+        if roster and (not roster.is_file() or not roster.stat().st_size):
+            raise ValueError("학생 명단 파일을 읽을 수 없거나 비어 있습니다.")
         return paths, dict(
+            roster_path=roster,
             judge=judge,
             model=model,
             provider=gp,
@@ -335,6 +478,9 @@ class AutoExamDialog:
             return
         try:
             paths, opts = self.options()
+        except NeedsConnection as exc:
+            self.connect(exc.role, then=self.run)
+            return
         except (ValueError, OSError) as exc:
             messagebox.showerror("시험 자동채점", str(exc), parent=self.window)
             return
@@ -351,10 +497,34 @@ class AutoExamDialog:
             if any(not self.desk.keys.get(p) and not os.getenv(KEY[p]) for p in missing):
                 self.status.set("선택한 API 키를 등록한 뒤 실행하세요.")
                 return
+        if opts["judge"] == "plan":
+            judge_summary = f"구독 등급 제안  {opts['model']} · 확률 미제공"
+        else:
+            judge_summary = "판단 API  " + opts["model"]
+        if providers:
+            billing = "개발자 API 사용  " + ", ".join(
+                {"jev": "Jev", "gemini": "Google", "openai": "OpenAI", "anthropic": "Anthropic"}[p]
+                for p in providers
+            )
+        else:
+            billing = "이번 실행은 개인 구독만 사용합니다."
+        host = next(
+            (
+                fn.session
+                for code, fn in (
+                    (opts["provider"], opts["generate_fn"]),
+                    (opts["feedback_provider"], opts["feedback_generate"]),
+                )
+                if code == "claude-plan"
+            ),
+            None,
+        )
+        roster_summary = f"\n학생 명단  {opts['roster_path'].name}" if opts["roster_path"] else ""
+        handoff = "\n승인 후 Claude Desktop에 시작 문구를 보내세요." if host else ""
         msg = (
             f"시험지  {paths['paper'].name}\n답안  {paths['answer'].name}\n기준표  "
-            f"{paths['guide'].name if paths.get('guide') else '문제에서 생성'}\n판단 API  {opts['model']}\n"
-            f"{self.details.get()}\n채점 지침  {opts['policy'] or '추가 지침 없음'} (고정 배점표 우선)\n저장 위치  {paths['output']}\n\n"
+            f"{paths['guide'].name if paths.get('guide') else '문제에서 생성'}{roster_summary}\n{judge_summary}\n"
+            f"{self.details.get()}\n채점 지침  {opts['policy'] or '추가 지침 없음'} (고정 배점표 우선)\n저장 위치  {paths['output']}\n{billing}{handoff}\n\n"
             "예상 기본 판정은 학생 수 × 응답한 문항 수입니다. 피드백을 켜면 대상 학생·문항마다 생성 요청이 추가됩니다. 읽기 어려운 쪽과 새 기준표는 별도 생성 대상입니다. 위 서비스로 원본 쪽과 답안·문제를 보내 시작할까요?"
         )
         if not messagebox.askokcancel("시험 자동채점 실행", msg, parent=self.window):
@@ -362,6 +532,9 @@ class AutoExamDialog:
         from . import auto_pipeline
 
         self.running = True
+        self.host_session = host
+        if host:
+            self.host_action.pack(before=self.issues, anchor="w", pady=3)
         self.result = None
         self.last_files = paths
         self.cancel.clear()
@@ -393,6 +566,10 @@ class AutoExamDialog:
 
         def ready(pair):
             self.running = False
+            if self.host_session:
+                self.host_session.close()
+                self.host_session = None
+                self.host_action.pack_forget()
             self.go.state(["!disabled"])
             self.tabs.tab(self.form, state="normal")
             self.close_button.configure(text="닫기")
@@ -405,6 +582,8 @@ class AutoExamDialog:
 
         self.desk.start("시험 자동채점", providers, work, ready)
         self.poll()
+        if host:
+            self.claude_handoff()
 
     def poll(self):
         if not self.window.winfo_exists():
@@ -520,6 +699,8 @@ class AutoExamDialog:
     def close(self):
         if self.running:
             self.cancel.set()
+            if self.host_session:
+                self.host_session.close()
             self.status.set("진행 중인 요청 종료 후 중단")
         else:
             self.window.destroy()
@@ -570,9 +751,35 @@ def edit_page(dialog, role, page, path):
     bar = ttk.Frame(f)
     bar.pack(fill="x")
     student = tk.StringVar(win)
+    new_student = tk.StringVar(win)
+    new_label = "새 학생 직접 추가…"
     if role == "answer":
-        ttk.Label(bar, text="이 쪽을 배정할 학생").pack(side="left")
-        ttk.Entry(bar, textvariable=student, width=20).pack(side="left", padx=4)
+        names = list(
+            dict.fromkeys(
+                result.get("known_students", [])
+                + [s["name"] for s in (result.get("workspace") or {}).get("students", [])]
+            )
+        )
+        ttk.Label(bar, text="이 쪽의 학생").pack(side="left")
+        picker = ttk.Combobox(
+            bar, textvariable=student, values=["", *names, new_label], state="readonly", width=23
+        )
+        picker.pack(side="left", padx=4)
+        entry = ttk.Entry(bar, textvariable=new_student, width=17)
+
+        def pick_owner(*_args):
+            if student.get() == new_label:
+                entry.pack(side="left", padx=2)
+                entry.focus_set()
+            else:
+                entry.pack_forget()
+
+        student.trace_add("write", pick_owner)
+        ttk.Label(
+            f,
+            text="동명이인은 수험번호를 확인하세요. 새 학생은 이름 또는 수험번호를 입력하세요.",
+            style="Hint.TLabel",
+        ).pack(anchor="w")
     exclude = tk.BooleanVar(win, False)
     ttk.Checkbutton(bar, text="이 쪽 제외", variable=exclude).pack(side="right")
     footer = ttk.Frame(f)
@@ -587,6 +794,13 @@ def edit_page(dialog, role, page, path):
         text = editor.get("1.0", "end-1c")
         replacement = text if text.strip() and text != source else None
         name = student.get().strip() or None
+        if name == new_label:
+            name = new_student.get().strip()
+            if not name:
+                messagebox.showinfo(
+                    "학생 추가", "추가할 학생 이름 또는 수험번호를 입력하세요.", parent=win
+                )
+                return
         if not (replacement or name or exclude.get()):
             messagebox.showinfo(
                 "쪽 수정", "수정할 문구나 학생 배정을 입력하거나 쪽 제외를 선택하세요.", parent=win

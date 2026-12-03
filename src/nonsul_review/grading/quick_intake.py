@@ -135,7 +135,7 @@ class QuickIntake:
 
     def pick(self):
         win = tk.Toplevel(self.work.root)
-        win.title("한 반 빠른 채점")
+        win.title("문제지 없이 배점표로 시작")
         win.transient(self.work.root)
         win.geometry("580x350")
         win.minsize(425, 310)
@@ -198,7 +198,9 @@ class QuickIntake:
                 existing["scan"] or self.paths.get("scan")
             ):
                 messagebox.showinfo(
-                    "한 반 빠른 채점", "채점 기준표와 반 전체 답안을 선택해 주세요.", parent=win
+                    "문제지 없이 배점표로 시작",
+                    "채점 기준표와 반 전체 답안을 선택해 주세요.",
+                    parent=win,
                 )
                 return
             win.destroy()
@@ -268,7 +270,7 @@ class QuickIntake:
         work = self.work
         if work.students is not self.base or work.signature() != self.before:
             raise ValueError(
-                "처음 선택한 뒤 현재 시험 자료가 바뀌었습니다. ‘한 반 빠른 채점’을 다시 여세요."
+                "처음 선택한 뒤 현재 시험 자료가 바뀌었습니다. ‘문제지 없이 배점표로 시작’을 다시 여세요."
             )
         if not groups:
             raise ValueError("학생별 답안 배정을 확인하세요.")

@@ -77,7 +77,11 @@ def test_fixed_size_validated_against_positions_and_names_and_confident_blank():
     g, held, _ = assign(page(1, "이름: 가람"), page(2), page(3, "이름: 마루"), page(4), size=4)
     assert g == {"가람": [1], "마루": [3]} and held == [2, 4]
     g, held, _ = assign(page(1), page(2), page(3), size=2)
-    assert g == {"익명 학생 01": [1, 2]} and held == [3]
+    assert g == {} and held == [1, 2, 3]
+    assert assign(page(1), page(2), page(3), page(4), size=2)[0] == {
+        "익명 학생 01": [1, 2],
+        "익명 학생 02": [3, 4],
+    }
 
 
 def test_manual_identity_overrides_stale_ocr_without_overriding_transcription_failure():

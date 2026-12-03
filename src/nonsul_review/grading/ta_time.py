@@ -8,7 +8,7 @@ import os
 import re
 import time
 import tkinter as tk
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -16,6 +16,9 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 
 METHODS = ("수기 첨삭", "앱 보조 첨삭")
 TASKS = ("대면 전 서면 첨삭", "순수 서면 첨삭", "첨삭 라벨 완성")
+STAGES = ("준비", "검수", "수정", "출력", "모델 대기")
+UNASSIGNED = "단계 미구분"
+READY_STATES = ("미기록", "반환 가능", "작업 미완료")
 CSV_COLUMNS = (
     "익명 비교 회차",
     "첨삭 범위",
@@ -30,6 +33,9 @@ CSV_COLUMNS = (
     "기록 시각(UTC)",
     "회차 절감 시간(초)",
     "회차 절감률(%)",
+    *(f"{stage}(초)" for stage in STAGES),
+    "작업과 대기 합계(초)",
+    "반환 상태",
 )
 
 
@@ -58,6 +64,9 @@ class Measurement:
     pauses: int | None
     started: str
     recorded: str
+    stages: dict[str, float] = field(default_factory=dict)
+    elapsed_with_wait: float | None = None
+    ready: str = ""
 
 
 def utc_now():
@@ -73,6 +82,8 @@ class TimeStudy:
         self.active = 0.0
         self.pauses = 0
         self.started = ""
+        self.stage = UNASSIGNED
+        self.stage_seconds: dict[str, float] = {}
 
     def check(self, work, method):
         if self.current or method not in METHODS:
@@ -85,14 +96,35 @@ class TimeStudy:
             if row.method == method:
                 raise ValueError("이미 기록된 방식입니다. 다른 방식 또는 새 회차를 선택하세요.")
 
-    def start(self, work, method):
+    def start(self, work, method, stage=UNASSIGNED):
         self.check(work, method)
+        if stage not in (UNASSIGNED, *STAGES):
+            raise ValueError("목록에서 측정 단계를 선택하세요.")
+        self.stage, self.stage_seconds = stage, {}
         self.current = (work, method)
         self.tick, self.started = self.clock(), utc_now()
         self.active, self.pauses = 0.0, 0
 
     def elapsed(self):
-        return self.active + (0.0 if self.tick is None else self.clock() - self.tick)
+        if self.tick is None or self.stage == "모델 대기":
+            return self.active
+        return self.active + self.clock() - self.tick
+
+    def _record_interval(self, now):
+        if self.tick is None:
+            return
+        seconds = now - self.tick
+        if self.stage != "모델 대기":
+            self.active += seconds
+        if self.stage != UNASSIGNED:
+            self.stage_seconds[self.stage] = self.stage_seconds.get(self.stage, 0.0) + seconds
+        self.tick = now
+
+    def switch_stage(self, stage):
+        if not self.current or stage not in (UNASSIGNED, *STAGES):
+            raise ValueError("측정을 시작하고 목록에서 단계를 선택하세요.")
+        self._record_interval(self.clock())
+        self.stage = stage
 
     def pause_or_resume(self):
         if self.current is None:
@@ -100,34 +132,53 @@ class TimeStudy:
         if self.tick is None:
             self.tick = self.clock()
         else:
-            self.active = self.elapsed()
+            self._record_interval(self.clock())
             self.tick = None
             self.pauses += 1
 
-    def finish(self):
+    def finish(self, ready=""):
         if self.current is None:
             raise ValueError("먼저 측정을 시작하세요.")
-        seconds = self.elapsed()
-        if seconds <= 0:
+        if ready not in ("", *READY_STATES[1:]):
+            raise ValueError("목록에서 반환 상태를 선택하세요.")
+        self._record_interval(self.clock())
+        total = self.active + self.stage_seconds.get("모델 대기", 0)
+        if total <= 0:
             raise ValueError("측정 시간이 0초입니다. 측정을 이어가세요.")
         self.rows.append(
-            Measurement(*self.current, seconds, "앱 타이머", self.pauses, self.started, utc_now())
+            Measurement(
+                *self.current,
+                self.active,
+                "앱 타이머",
+                self.pauses,
+                self.started,
+                utc_now(),
+                self.stage_seconds.copy(),
+                total if self.stage_seconds else None,
+                ready,
+            )
         )
         self.current = self.tick = None
         self.active = 0.0
 
-    def enter_minutes(self, work, method, minutes):
+    def enter_minutes(self, work, method, minutes, ready=""):
         self.check(work, method)
         seconds = float(minutes) * 60
         if not math.isfinite(seconds) or seconds <= 0:
             raise ValueError("직접 측정한 양의 시간만 분 단위로 입력하세요.")
+        if ready not in ("", *READY_STATES[1:]):
+            raise ValueError("목록에서 반환 상태를 선택하세요.")
         self.rows.append(
-            Measurement(work, method, seconds, "기존 실측 직접 입력", None, "", utc_now())
+            Measurement(
+                work, method, seconds, "기존 실측 직접 입력", None, "", utc_now(), ready=ready
+            )
         )
 
     def comparison(self, work):
-        durations = {r.method: r.seconds for r in self.rows if r.work == work}
-        if len(durations) != len(METHODS):
+        durations = {
+            r.method: r.seconds for r in self.rows if r.work == work and r.ready != "작업 미완료"
+        }
+        if len(durations) != len(METHODS) or durations[METHODS[0]] == 0:
             return None
         difference = durations[METHODS[0]] - durations[METHODS[1]]
         return difference, 100 * difference / durations[METHODS[0]]
@@ -161,6 +212,11 @@ class TimeStudy:
                             row.started,
                             row.recorded,
                             *(("", "") if diff is None else (round(v, 6) for v in diff)),
+                            *(round(row.stages[k], 6) if k in row.stages else "" for k in STAGES),
+                            ""
+                            if row.elapsed_with_wait is None
+                            else round(row.elapsed_with_wait, 6),
+                            row.ready,
                         )
                     )
                 stream.flush()
@@ -209,6 +265,30 @@ class TimingWindow(tk.Toplevel):
             w.grid(row=r, column=c * 2 + 1, sticky="w", padx=(0, 14))
             self.values.append(v)
             self.fields.append((w, "readonly" if choices else "normal"))
+        extras = ttk.Frame(body)
+        extras.pack(fill="x", pady=(6, 0))
+        ttk.Label(extras, text="현재 단계").pack(side="left")
+        self.stage = tk.StringVar(self, UNASSIGNED)
+        stage_box = ttk.Combobox(
+            extras,
+            state="readonly",
+            values=(UNASSIGNED, *STAGES),
+            textvariable=self.stage,
+            width=11,
+        )
+        stage_box.pack(side="left", padx=(5, 12))
+        stage_box.bind("<<ComboboxSelected>>", self.select_stage)
+        ttk.Label(extras, text="반환 상태").pack(side="left")
+        self.ready = tk.StringVar(self, READY_STATES[0])
+        ttk.Combobox(
+            extras, state="readonly", values=READY_STATES, textvariable=self.ready, width=11
+        ).pack(side="left", padx=5)
+        ttk.Label(
+            body,
+            text="‘반환 가능’은 강사가 항목별 점수와 학생에게 줄 서면 피드백을 모두 확인한 상태입니다.",
+            wraplength=550,
+            style="Hint.TLabel",
+        ).pack(anchor="w", pady=3)
         controls = ttk.Frame(body)
         controls.pack(anchor="w", pady=(8, 4))
         self.clock_text = tk.StringVar(self)
@@ -223,8 +303,9 @@ class TimingWindow(tk.Toplevel):
         self.prior.pack(side="left")
         ttk.Label(
             body,
-            text="다른 업무나 휴식 시간에는 일시정지하세요. 측정창을 닫아도 타이머는 계속됩니다.",
+            text="모델 응답만 기다릴 때는 ‘모델 대기’를 고르세요. 작업 시간에서 제외해 CSV에 따로 기록합니다. 휴식 중에는 일시정지하세요.",
             style="Hint.TLabel",
+            wraplength=550,
         ).pack(anchor="w", pady=(0, 7))
         columns = ("회차", "방식", "범위", "학생×문항", "실측(분)")
         self.table = ttk.Treeview(body, show="headings", columns=columns, height=4)
@@ -248,6 +329,13 @@ class TimingWindow(tk.Toplevel):
         )
         self.sync()
         self.tick_clock()
+
+    def select_stage(self, _event=None):
+        if self.study.current:
+            self.study.switch_stage(self.stage.get())
+
+    def ready_value(self):
+        return "" if self.ready.get() == READY_STATES[0] else self.ready.get()
 
     def settings(self):
         session, task, students, questions, method = (v.get().strip() for v in self.values)
@@ -285,14 +373,14 @@ class TimingWindow(tk.Toplevel):
             if self.study.current:
                 self.study.pause_or_resume()
             else:
-                self.study.start(*self.settings())
+                self.study.start(*self.settings(), self.stage.get())
             self.sync()
         except ValueError as exc:
             messagebox.showinfo("측정 설정", str(exc), parent=self)
 
     def finish_timer(self):
         try:
-            self.study.finish()
+            self.study.finish(self.ready_value())
             self.add_row()
         except ValueError as exc:
             messagebox.showinfo("측정 설정", str(exc), parent=self)
@@ -303,11 +391,11 @@ class TimingWindow(tk.Toplevel):
             self.study.check(work, method)
             minutes = simpledialog.askfloat(
                 "기존 실측 입력",
-                f"{work.session} · {method}\n이미 측정한 작업 시간(분)을 입력하세요. 예를 들어 1분 30초는 1.5입니다.",
+                f"{work.session} · {method}\n모델 대기·휴식을 뺀 실측 작업 시간(분)을 입력하세요. 예를 들어 1분 30초는 1.5입니다.",
                 parent=self,
             )
             if minutes is not None:
-                self.study.enter_minutes(work, method, minutes)
+                self.study.enter_minutes(work, method, minutes, ready=self.ready_value())
                 self.add_row()
         except ValueError as exc:
             messagebox.showinfo("측정 설정", str(exc), parent=self)
@@ -328,6 +416,8 @@ class TimingWindow(tk.Toplevel):
                 f"{row.seconds / 60:.2f}",
             ),
         )
+        self.stage.set(UNASSIGNED)
+        self.ready.set(READY_STATES[0])
         self.table.selection_set(key)
         self.table.see(key)
         self.display_comparison()
@@ -338,7 +428,9 @@ class TimingWindow(tk.Toplevel):
         if selected:
             work = self.study.rows[int(selected[0])].work
             diff = self.study.comparison(work)
-            if diff is None:
+            if any(r.ready == "작업 미완료" for r in self.study.rows if r.work == work):
+                text = "미완료 기록이 있어 이 회차의 절감률을 계산하지 않습니다."
+            elif diff is None:
                 text = "두 방식 중 한 건만 기록했습니다. 같은 회차에서 다른 방식도 측정하세요."
             else:
                 secs, pct = diff

@@ -140,7 +140,7 @@ def batch(a, rubric):
         lock.unlink(missing_ok=True)
 
 
-def feedback_draft(r, answer, result, provider, tone):
+def feedback_draft(r, answer, result, provider, tone, *, generate_fn=None):
     validate(r)
     if result["rubric_hash"] != digest(r) or result["status"] == "review_required":
         raise ValueError("rubric mismatch or unresolved criteria; finalize before feedback")
@@ -177,7 +177,7 @@ def feedback_draft(r, answer, result, provider, tone):
                 raise ValueError("feedback lacks verifiable evidence")
             c["quote"] = source_quote(c["quote"], body[c["block_id"]])
 
-    raw, meta = verified_generation(generate, provider, task, data, verify)
+    raw, meta = verified_generation(generate_fn or generate, provider, task, data, verify)
     return {
         "status": "feedback_draft_for_teacher",
         "fixed_total": result["total"],

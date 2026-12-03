@@ -5,6 +5,8 @@ from __future__ import annotations
 from copy import deepcopy
 from threading import Barrier, Lock
 
+import pytest
+
 from nonsul_review.grading.auto_workers import auto_grade_class, auto_plan
 from nonsul_review.grading.common import digest
 from nonsul_review.grading.exam import demo_exam, finalize_exam
@@ -192,3 +194,237 @@ def test_conflicting_rubric_and_cancellation_cannot_propose_or_charge_other_stag
     stopped = auto_grade_class(exams, cancelled=lambda: True, **models.options())
     assert all("중단" in q["error"] for r in stopped.values() for q in r["questions"])
     assert not models.requests
+
+
+class Subscription:
+    model = "selected"
+
+    def __init__(self, invalid=""):
+        self.invalid = invalid
+        self.calls = []
+        self.other = Models()
+
+    def __call__(self, provider, task, data):
+        from nonsul_review.grading.subscription_grading import PLAN_ROUTES
+
+        if "materials" in data:
+            return self.other.rubric(provider, task, data)
+        if "verdicts" in data:
+            self.other.record("feedback", data)
+            verdict = data["verdicts"][0]
+            block = verdict["evidence"]
+            return {
+                "comments": [
+                    {
+                        "criterion": verdict["id"],
+                        "block": block,
+                        "quote": data["answer_blocks"][block][:3],
+                        "comment": "풀이 과정을 확인하세요.",
+                    }
+                ]
+            }, {"provider": provider}
+        assert data["type"] == "subscription_question_grading_v1"
+        self.calls.append(data)
+        if self.invalid == "quota":
+            raise RuntimeError("구독 한도 도달")
+        rid = data["rubric"]["items"][0]["id"]
+        loc = next(iter(data["answer_blocks"]))
+        levels = data["rubric"]["items"][0]["levels"]
+        selected = "partial" if "partial" in levels else "full"
+        reply = {
+            "request_id": data["request_id"],
+            "items": {rid: {"level": selected, "evidence": loc}},
+        }
+        meta = {
+            "provider": provider,
+            "route": PLAN_ROUTES[provider],
+            "requested_model": self.model,
+            "response_model": None,
+            "latency_seconds": 0.25,
+        }
+        if self.invalid == "unmapped":
+            reply["items"][rid]["level"] = "unmapped"
+        elif self.invalid == "absent":
+            reply["items"][rid]["evidence"] = "absent"
+        elif self.invalid == "review":
+            reply["items"][rid]["level"] = "review"
+        elif self.invalid == "wrong_id":
+            reply["request_id"] = "wrong"
+        elif self.invalid == "wrong_route":
+            meta["route"] = "api"
+        return reply, meta
+
+
+def no_decision_api(*_args):
+    pytest.fail("unexpected decision API call")
+
+
+@pytest.mark.parametrize("provider", ["chatgpt-plan", "google-plan", "claude-plan"])
+def test_account_only_exam_uses_rubric_points_without_decision_probabilities(provider):
+    exam, _ = demo_exam()
+    exam["threshold"] = 0.99
+    exam["questions"][0]["answer"] = "이름: 홍길동\n\n300×3=900원"
+    client = Subscription()
+    opts = dict(
+        judge="plan",
+        rubric_provider=provider,
+        rubric_generate=client,
+        feedback_provider=provider,
+        feedback_generate=client,
+        decision_fn=no_decision_api,
+        cache={},
+    )
+    ex = {"홍길동": exam}
+    expected = auto_plan(ex, **opts)
+    assert (expected["rubrics"], expected["judgments"], expected["feedback"]) == (0, 2, 2)
+    report = auto_grade_class(ex, **opts)["홍길동"]
+    assert report["total"] == 7 and report["subscription_source"] == "automatic_subscription"
+    assert (
+        len(client.calls) == 2 and [stage for stage, _ in client.other.requests] == ["feedback"] * 2
+    )
+    assert all("홍길동" not in str(packet["answer_blocks"]) for packet in client.calls)
+    for row in report["questions"]:
+        score = row["score"]
+        assert score["raw_threshold"] is None and score["lowest_item_probability"] is None
+        assert score["requested_model"] == "selected" and score["response_model"] is None
+        assert all(
+            i["raw_probability"] is None and i["distribution"] is None for i in score["items"]
+        )
+        assert row["feedback"]["score_hash"] == digest(score)
+    check_result(report, exam)
+    exam["threshold"] = 0
+    assert auto_plan(ex, **opts)["max_calls"] == 0
+    assert auto_grade_class(ex, **opts)["홍길동"] == report
+    assert len(client.calls) == 2
+    final = finalize_exam(report, {}, "teacher")
+    assert auto_grade_class(ex, previous={"홍길동": final}, **opts)["홍길동"] == final
+
+
+@pytest.mark.parametrize(
+    "invalid", ["quota", "unmapped", "absent", "review", "wrong_id", "wrong_route"]
+)
+def test_unusable_plan_reply_cannot_create_points_or_call_developer_api(invalid):
+    exam, _ = demo_exam()
+    client = Subscription(invalid)
+    one = {"A": exam}
+    opts = dict(
+        judge="plan",
+        rubric_provider="claude-plan",
+        rubric_generate=client,
+        decision_fn=no_decision_api,
+        cache={},
+    )
+    result = auto_grade_class(one, **opts)["A"]
+    check_result(result, exam)
+    assert result["total"] is None and result["complete"] == 0 and len(client.calls) == 2
+    for row in result["questions"]:
+        if invalid in ("absent", "review"):
+            assert row["score"]["items"][0]["points"] is None
+            assert row["score"]["items"][0]["review_reasons"]
+        else:
+            assert row["score"] is None and row["error"]
+    if invalid in ("quota", "unmapped", "wrong_id", "wrong_route"):
+        client.invalid = ""
+        assert auto_grade_class(one, **opts)["A"]["total"] == 7 and len(client.calls) == 4
+
+
+def test_plan_cache_distinguishes_subscription_provider_and_decisions():
+    exam, _ = demo_exam()
+    client = Subscription()
+    cache = {}
+    opts = dict(judge="plan", rubric_generate=client, decision_fn=no_decision_api, cache=cache)
+    for provider in ("google-plan", "claude-plan"):
+        assert auto_grade_class({"A": exam}, rubric_provider=provider, **opts)["A"]["total"] == 7
+    assert len(client.calls) == 4 and len(cache["scores"]) == 4
+    assert (
+        auto_plan(
+            {"A": exam},
+            judge="jev",
+            model=client.model,
+            rubric_provider="google-plan",
+            rubric_generate=client,
+            cache=cache,
+        )["judgments"]
+        == 2
+    )
+    with pytest.raises(ValueError, match="구독"):
+        auto_grade_class({"A": exam}, rubric_provider="anthropic", **opts)
+    with pytest.raises(ValueError, match="구독"):
+        auto_grade_class(
+            {"A": exam}, judge="plan", rubric_provider="chatgpt-plan", model=client.model
+        )
+
+
+def test_account_only_generates_common_rubrics_then_grades_and_comments_without_keys(monkeypatch):
+    from nonsul_review.grading.providers import KEY
+
+    for key in KEY.values():
+        monkeypatch.delenv(key, raising=False)
+    exams = examples()
+    client = Subscription()
+    opts = dict(
+        judge="plan",
+        rubric_provider="google-plan",
+        rubric_generate=client,
+        feedback_provider="google-plan",
+        feedback_generate=client,
+        decision_fn=no_decision_api,
+        cache={},
+    )
+    reports = auto_grade_class(exams, **opts)
+    assert (len(client.calls), len(client.other.requests)) == (3, 5)
+    assert sorted(stage for stage, _ in client.other.requests) == ["feedback"] * 3 + ["rubric"] * 2
+    for name, report in reports.items():
+        check_result(report, exams[name])
+        assert report["status"] == "proposed" and report["total"] == 10
+    assert auto_plan(exams, **opts)["max_calls"] == 0
+
+
+def test_missing_scan_keeps_question_grades_and_holds_whole_total_through_export(tmp_path):
+    import csv
+
+    from nonsul_review.grading.class_review import review_items, save_gradebook
+    from nonsul_review.grading.exam import grade_exam
+
+    exam, _ = demo_exam()
+    hold = ["학생당 원본 4쪽 중 3쪽만 있어 마지막 쪽을 확인하세요."]
+    exam["completion_hold_reasons"] = hold
+    exams = {"학생": exam}
+    client = Subscription()
+    opts = dict(
+        judge="plan",
+        rubric_provider="google-plan",
+        rubric_generate=client,
+        decision_fn=no_decision_api,
+        cache={},
+    )
+    report = auto_grade_class(exams, **opts)["학생"]
+    assert all(q["score"]["total"] is not None for q in report["questions"])
+    assert (
+        report["complete"] == 2
+        and report["total"] is None
+        and report["status"] == "review_required"
+    )
+    assert report["completion_hold_reasons"] == hold and report["maximum"] == 10
+    check_result(report, exam)
+    with pytest.raises(ValueError):
+        check_result({**report, "completion_hold_reasons": []}, exam)
+    with pytest.raises(ValueError):
+        check_result({**report, "total": 7}, exam)
+    with pytest.raises(ValueError, match="원본"):
+        finalize_exam(report, {}, "조교")
+    assert review_items({"학생": report}) == [("학생", "", "", "총점 보류 · " + hold[0], None)]
+    output = tmp_path / "class.csv"
+    save_gradebook(output, exams, {"학생": report})
+    with output.open(encoding="utf-8-sig") as f:
+        row = next(csv.DictReader(f))
+    assert (row["상태"], row["총점"], row["Q1"], row["Q2"]) == ("보류", "", "4.0", "3.0")
+    decision = Models()
+    legacy = grade_exam(exam, "jev", "jev-latest", "", {}, call=decision.judge)
+    assert legacy["total"] is None and legacy["completion_hold_reasons"] == hold
+    # Once the input's completeness is actually resolved, valid existing decisions remain usable.
+    exam["completion_hold_reasons"] = []
+    resumed = auto_grade_class(exams, **opts)["학생"]
+    assert resumed["total"] == 7 and len(client.calls) == 2
+    check_result(resumed, exam)
+    assert finalize_exam(resumed, {}, "조교")["total"] == 7

@@ -20,6 +20,7 @@ from .exam import build_rubric
 from .example import replay_example
 from .providers import JUDGE, KEY, decision
 from .scoring import finalize, grade
+from .single_generation_ui import SingleGeneration
 
 JUDGES = {"Jev": "jev", "Gemini Decisions": "gemini", "OpenAI Decisions": "openai", "Laya": "laya"}
 GENERATORS = {"OpenAI": "openai", "Gemini": "gemini", "Claude": "anthropic"}
@@ -101,7 +102,7 @@ class GradingDesk:
     def __init__(self, root):
         self.root = root
         style_desk(root)
-        root.title("범용 서술형 채점실")
+        root.title("서술형 채점실 · Nonsul Grader")
         root.geometry("1120x760")
         root.minsize(660, 540)
         self.variables = {}
@@ -124,15 +125,18 @@ class GradingDesk:
         self.button(inputs, "채점 기준 작성 →", lambda: self.book.select(criteria), primary=True)
         gens = ttk.Frame(criteria)
         gens.pack(fill="x")
-        self.select(gens, "gen", "생성 모델", list(GENERATORS), "Gemini")
+        self.variables["gen"] = tk.StringVar(
+            root, "Gemini"
+        )  # Explicit API in the guided exam view.
+        self.single = SingleGeneration(self)
+        self.single.chooser(gens)
         self.entry(gens, "max", "만점", "10", 7)
-        self.button(gens, "생성 API 키", lambda: self.set_key(self.provider()))
         for key in ("teacher", "lecture", "policy"):
             self.editor(criteria, key, 3)
         actions = ttk.Frame(criteria)
         actions.pack(fill="x", pady=4)
         self.button(actions, "고정 MD 배점표 적용", lambda: self.prepare_rubric(True), primary=True)
-        self.button(actions, "루브릭 생성 · API", lambda: self.prepare_rubric(False))
+        self.button(actions, "루브릭 생성", lambda: self.prepare_rubric(False))
         self.rubric_summary = tk.StringVar(
             value="고정 배점표를 적용하거나 문제로 루브릭을 생성하세요."
         )
@@ -175,7 +179,9 @@ class GradingDesk:
         self.button(review, "검수 확정", self.confirm_score, primary=True)
         outputs = ttk.Frame(result)
         outputs.pack(side="bottom", before=review, fill="x")
-        self.button(outputs, "학생 피드백 · API", self.generate_feedback)
+        self.single.chooser(outputs)
+        self.button(outputs, "학생 피드백", self.generate_feedback)
+        self.button(outputs, "첨삭 상담", self.single.consultation)
         self.button(outputs, "결과 JSON 저장", self.export)
         self.status = tk.StringVar(value="준비됨")
         for key, field in self.fields.items():
@@ -251,6 +257,7 @@ class GradingDesk:
     def open_file(self, key):
         name = filedialog.askopenfilename(parent=self.root, title=FIELDS[key], filetypes=TEXT_TYPES)
         if name:
+            self.single.reset_chat(force=True)
             self.put(key, Path(name).read_text(encoding="utf-8-sig"))
             self.invalidate()
 
@@ -266,6 +273,7 @@ class GradingDesk:
             self.invalidate()
 
     def invalidate(self):
+        self.single.reset_chat()
         if self.rubric is not None and self.signature() != self.binding:
             self.rubric = None
             self.rubric_summary.set("입력이 바뀌었습니다. 채점 기준을 다시 적용하세요.")
@@ -389,11 +397,19 @@ class GradingDesk:
             self.set_rubric(value)
             self.status.set("채점 기준을 확인한 뒤 채점 화면으로 이동하세요.")
 
-        self.start(
-            "고정 배점표 적용" if fixed else f"{provider} 루브릭 생성",
-            None if fixed else provider,
-            lambda: build_rubric(fields, maximum, provider, fixed),
+        if fixed:
+            self.start(
+                "고정 배점표 적용",
+                None,
+                lambda: build_rubric(fields, maximum, provider, True),
+                ready,
+            )
+            return
+        self.single.run(
+            "루브릭 생성",
+            lambda p, gen: build_rubric(fields, maximum, p, False, generate_fn=gen),
             ready,
+            valid=lambda: signature == self.signature(),
         )
 
     def show_rubric(self):
@@ -536,12 +552,7 @@ class GradingDesk:
         self.invalidate()
         if not self.score or self.score["status"] != "expert_final":
             raise ValueError("학생 피드백을 만들려면 먼저 강사 검수를 확정하세요.")
-        rubric, score, answer, provider = (
-            self.rubric,
-            self.score,
-            self.text("answer"),
-            self.provider(),
-        )
+        rubric, score, answer = self.rubric, self.score, self.text("answer")
 
         def ready(value):
             if self.score is not score or answer != self.text("answer"):
@@ -551,11 +562,11 @@ class GradingDesk:
             self.detail()
             self.status.set("항목을 선택해 피드백의 내용과 인용을 확인하세요.")
 
-        self.start(
-            f"{provider} 학생 피드백",
-            provider,
-            lambda: feedback_draft(rubric, answer, score, provider, "rewrite"),
+        self.single.run(
+            "학생 피드백",
+            lambda p, gen: feedback_draft(rubric, answer, score, p, "rewrite", generate_fn=gen),
             ready,
+            valid=lambda: self.score is score and answer == self.text("answer"),
         )
 
     def export(self):

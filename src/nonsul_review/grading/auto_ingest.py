@@ -241,14 +241,6 @@ def _recognize(role, doc, path, options, issues):
                 page = doc["pages"][index] = deepcopy(drafted)
         if "student" in edit:
             page["verified_student"] = edit["student"].strip()
-            page["roster"] = {
-                "student_name": page["verified_student"],
-                "student_id": None,
-                "role": "unknown",
-                "uncertain": False,
-                "sheet_page": None,
-                "sheet_total": None,
-            }
         if page["status"] not in {"ready", "excluded"}:
             issues.append(_issue(role, page.get("note") or "원본 쪽을 확인하세요.", n))
 
@@ -616,6 +608,7 @@ def ingest(
     generate_fn=None,
     cache=None,
     pages_per_student=None,
+    roster=None,
     default_maximum=None,
     on_progress=None,
     on_checkpoint=None,
@@ -668,11 +661,11 @@ def ingest(
     )
     ids = {q["id"] for q in questions}
     answer_doc = docs.get("answer") or {"pages": []}
-    roster = assign_automatically(answer_doc, pages_per_student)
-    for item in roster["unresolved"]:
+    assignment = assign_automatically(answer_doc, pages_per_student, roster)
+    for item in assignment["unresolved"]:
         issues.append(dict(item, role="answer"))
     groups, exams = {}, {}
-    page_groups = roster["groups"]
+    page_groups = assignment["groups"]
     for name, numbers in page_groups.items():
         source = _group_doc(answer_doc, numbers)
         local_issues = []
@@ -708,6 +701,7 @@ def ingest(
             "unassigned": {"answer": "", "teacher": ""},
             "excluded": {**appendix, "answer": answer_appendix},
             "policy": policy,
+            "completion_hold_reasons": assignment["completion_holds"].get(name, []),
         }
         for q in questions:
             answer = sections.get(q["id"], {})
@@ -787,8 +781,11 @@ def ingest(
         "groups": groups,
         "exams": exams,
         "questions": questions,
-        "unresolved": issues,
-        "excluded": roster["excluded"],
+        "unresolved": issues
+        + [dict(w, role="answer", notice=True) for w in assignment["warnings"]],
+        "excluded": assignment["excluded"],
+        "student_choices": assignment["choices"],
+        "missing_students": assignment["missing"],
         "page_groups": page_groups,
         "holds": holds,
     }
