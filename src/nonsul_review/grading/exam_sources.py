@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import tkinter as tk
 from pathlib import Path
-from tkinter import messagebox, ttk
+from tkinter import messagebox, simpledialog, ttk
 from tkinter.scrolledtext import ScrolledText
 
 from .exam_input import (
@@ -14,6 +14,7 @@ from .exam_input import (
     read_exam_file,
     transcribe_exam_page,
 )
+from .exam_ranges import format_ranges, parse_ranges
 from .providers import GEN
 
 _STATUS = {
@@ -46,9 +47,11 @@ class PageReview:
         win.minsize(640, 480)
         self.active = None
         self.pending_changes = {}
+        self.range_excluded = {}
         self.coordinates = [(i, j) for i, doc in enumerate(docs) for j in range(len(doc["pages"]))]
         self.caption = tk.StringVar()
         self.notice = tk.StringVar()
+        self.progress = tk.StringVar()
         self.provider = tk.StringVar(value=desk.provider())
         shell = ttk.Frame(win, padding=12)
         shell.pack(fill="both", expand=True)
@@ -57,7 +60,10 @@ class PageReview:
             shell,
             text="원본과 수식 및 문항 번호를 대조하세요. 첨삭본은 학생 원문과 조교가 덧쓴 점수·설명을 구분해 주세요.",
             wraplength=870,
-        ).pack(anchor="w", pady=(3, 7))
+        ).pack(anchor="w", pady=(3, 1))
+        ttk.Label(shell, textvariable=self.progress, style="Hint.TLabel", wraplength=870).pack(
+            anchor="w", pady=(0, 6)
+        )
         panes = ttk.Panedwindow(shell, orient="horizontal")
         panes.pack(fill="both", expand=True)
         sidebar = ttk.Frame(panes)
@@ -78,12 +84,16 @@ class PageReview:
         tools.pack(fill="x")
         for label, fn in [
             ("원본 미리보기", self.preview),
+            ("사용할 쪽 지정…", self.select_range),
             ("이 쪽 확인", self.approve),
             ("이 쪽 제외", self.exclude),
         ]:
             ttk.Button(tools, text=label, command=fn).pack(side="left", padx=2)
         cloud = ttk.Frame(shell)
         cloud.pack(fill="x", pady=8)
+        ttk.Button(cloud, text="구독으로 전사", command=self.subscription_ocr).pack(
+            side="left", padx=(0, 8)
+        )
         ttk.Label(cloud, text="전사할 API").pack(side="left")
         ttk.Combobox(
             cloud, width=10, textvariable=self.provider, state="readonly", values=tuple(GEN)
@@ -102,12 +112,23 @@ class PageReview:
         ).pack(side="right", padx=2)
         ttk.Label(shell, textvariable=self.notice, wraplength=800).pack(fill="x", pady=(5, 0))
         win.protocol("WM_DELETE_WINDOW", self.cancel)
-        self._draw(0)
+        self._draw(self._next_review(0))
         win.transient(desk.root)
 
     def _page(self, index):
         i, j = self.coordinates[index]
         return self.docs[i]["pages"][j]
+
+    def _needs_review(self, k):
+        return k in self.pending_changes or self._page(k)["status"] not in ("ready", "excluded")
+
+    def _next_review(self, start):
+        count = len(self.coordinates)
+        for step in range(count):
+            k = (start + step) % count
+            if self._needs_review(k):
+                return k
+        return min(start, count - 1)
 
     def _draw(self, index):
         self.active = None
@@ -116,9 +137,21 @@ class PageReview:
             page = self._page(k)
             state = "편집 중" if k in self.pending_changes else _STATUS[page["status"]]
             self.pages.insert("end", f"{self.docs[fi]['name']}  ·  {page['number']}쪽  ·  {state}")
+        self._update_progress()
         self.pages.selection_set(index)
         self.pages.see(index)
         self._show(index)
+
+    def _update_progress(self):
+        remaining = sum(self._needs_review(k) for k in range(len(self.coordinates)))
+        self.progress.set(
+            f"전체 {len(self.coordinates)}쪽 · 확인할 쪽 {remaining}개. "
+            + (
+                "‘사용’으로 표시된 쪽은 한꺼번에 적용됩니다."
+                if remaining
+                else "‘확인한 파일 사용’을 누르면 함께 적용합니다."
+            )
+        )
 
     def _show(self, index):
         self.active = index
@@ -136,11 +169,14 @@ class PageReview:
             return
         self.text.edit_modified(False)
         content = self.text.get("1.0", "end-1c")
+        previously_edited = self.active in self.pending_changes
         if content == self._page(self.active)["text"]:
             self.pending_changes.pop(self.active, None)
         else:
             self.pending_changes[self.active] = content
             self.notice.set("수정한 내용을 저장하려면 ‘이 쪽 확인’을 누르세요.")
+        if previously_edited != (self.active in self.pending_changes):
+            self._update_progress()
 
     def select_page(self, _event=None):
         selection = self.pages.curselection()
@@ -165,7 +201,8 @@ class PageReview:
                 record["blocks_before_edit"] = record.pop("blocks")
         record.update(text=text, status="ready", note="원본 대조 완료", reviewed=True)
         self.pending_changes.pop(k, None)
-        self._draw(min(k + 1, len(self.coordinates) - 1))
+        self.range_excluded.pop(k, None)
+        self._draw(self._next_review(k + 1))
         self.notice.set("확인한 쪽을 저장했습니다.")
 
     def exclude(self):
@@ -181,8 +218,71 @@ class PageReview:
         ):
             return
         self.pending_changes.pop(k, None)
+        if record["status"] != "excluded":
+            self.range_excluded[k] = dict(record)
         record.update(status="excluded", note="사용자가 제외한 쪽", reviewed=True)
-        self._draw(min(k + 1, len(self.coordinates) - 1))
+        self._draw(self._next_review(k + 1))
+
+    def select_range(self):
+        if self.desk.busy:
+            return
+        self.changed()
+        file_index, _ = self.coordinates[self.active]
+        doc = self.docs[file_index]
+        by_number = {
+            self._page(k)["number"]: k
+            for k, (fi, _) in enumerate(self.coordinates)
+            if fi == file_index
+        }
+        kept = {n for n, k in by_number.items() if self._page(k)["status"] != "excluded"}
+        text = simpledialog.askstring(
+            "사용할 쪽 지정",
+            f"{doc['name']} · 원본 {len(by_number)}쪽\n사용할 원본 쪽을 입력하세요. 예시  7  또는  1-3, 5",
+            initialvalue=format_ranges(kept),
+            parent=self.window,
+        )
+        if text is None:
+            return
+        try:
+            chosen = set(parse_ranges(text, by_number))
+        except ValueError as error:
+            messagebox.showerror("사용할 쪽 지정", str(error), parent=self.window)
+            return
+        excluded = by_number.keys() - chosen
+        if any(by_number[n] in self.pending_changes for n in excluded):
+            self.notice.set("제외하려는 쪽에 편집 중인 내용이 있습니다. 먼저 해당 쪽을 확인하세요.")
+            return
+        manual = {n for n in chosen - kept if by_number[n] not in self.range_excluded}
+        if manual:
+            self.notice.set(
+                f"{format_ranges(manual)}쪽은 개별 제외한 쪽입니다. 원본을 다시 대조하세요."
+            )
+            return
+        if not messagebox.askokcancel(
+            "원본 쪽 범위 확인",
+            f"{doc['name']}\n사용할 {len(chosen)}쪽 · {format_ranges(chosen)}\n"
+            f"제외할 {len(excluded)}쪽 · {format_ranges(excluded) or '없음'}\n\n"
+            "제외한 쪽은 일괄 전사와 시험 입력에서 빠집니다. 이 범위를 사용할까요?",
+            parent=self.window,
+        ):
+            return
+        for n in chosen - kept:
+            k = by_number[n]
+            _, j = self.coordinates[k]
+            doc["pages"][j] = self.range_excluded.pop(k)
+        for n in kept - chosen:
+            k = by_number[n]
+            page = self._page(k)
+            self.range_excluded[k] = dict(page)
+            page.update(status="excluded", note="사용할 쪽 지정에서 제외", reviewed=True)
+        target = next(
+            (by_number[n] for n in sorted(chosen) if self._needs_review(by_number[n])),
+            by_number[min(chosen)],
+        )
+        self._draw(target)
+        self.notice.set(
+            f"{doc['name']} · 원본 {format_ranges(chosen)}쪽을 사용합니다. 범위는 다시 지정할 수 있습니다."
+        )
 
     def preview(self):
         index = self.active
@@ -227,6 +327,9 @@ class PageReview:
             return
         self.changed()
         provider = self.provider.get()
+        if not batch and self._page(self.active)["status"] == "excluded":
+            self.notice.set("제외한 쪽입니다. 전사하려면 먼저 사용할 범위에 포함하세요.")
+            return
         selected = (
             [
                 k
@@ -291,6 +394,13 @@ class PageReview:
 
         self.notice.set("선택한 원본 쪽의 API 전사를 준비합니다.")
         self.desk.start("시험 쪽 전사", provider, transcribe, done)
+
+    def subscription_ocr(self):
+        from .subscription_scan import open_scan_subscription
+
+        if not self.desk.busy:
+            self.changed()
+            open_scan_subscription(self)
 
     def finish(self):
         if self.desk.busy:

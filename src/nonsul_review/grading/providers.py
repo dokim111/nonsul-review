@@ -223,20 +223,7 @@ def generate(provider, task, data, image=None, transport=request):
             raise ServiceError("ambiguous structured response")
         if calls:
             output = packed(calls[0])
-    fenced = re.fullmatch(
-        r"`{3}(?:json)?\s*(.*?)\s*`{3}", output.strip(), re.DOTALL | re.IGNORECASE
-    )
-    if fenced:
-        output = fenced.group(1)
-    try:
-        result = json.loads(output)
-        check_generated_text(result)
-        if not isinstance(result, dict):
-            raise ValueError()
-    except (ValueError, TypeError) as exc:
-        raise GeneratedFormatError(
-            f"{provider} invalid generated JSON or control character: {type(exc).__name__}"
-        ) from None
+    result = parse_generation(output, provider)
     return result, {
         "provider": provider,
         "requested_model": model,
@@ -244,3 +231,26 @@ def generate(provider, task, data, image=None, transport=request):
         "usage": raw.get("usage") or raw.get("usageMetadata"),
         "seconds": sec,
     }
+
+
+def parse_generation(output, provider, *, strict=False):
+    def unique(pairs):
+        if len({key for key, _ in pairs}) != len(pairs):
+            raise ValueError("repeated JSON key")
+        return dict(pairs)
+
+    fenced = re.fullmatch(
+        r"`{3}(?:json)?\s*(.*?)\s*`{3}", output.strip(), re.DOTALL | re.IGNORECASE
+    )
+    if fenced:
+        output = fenced.group(1)
+    try:
+        result = json.loads(output, object_pairs_hook=unique if strict else None)
+        check_generated_text(result)
+        if not isinstance(result, dict):
+            raise ValueError()
+    except (ValueError, TypeError) as exc:
+        raise GeneratedFormatError(
+            f"{provider} invalid generated JSON or control character: {type(exc).__name__}"
+        ) from None
+    return result

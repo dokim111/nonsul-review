@@ -1,0 +1,162 @@
+"""Find the items a teaching assistant should review and export a class gradebook."""
+
+import csv
+import os
+import tempfile
+import tkinter as tk
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
+
+REVIEW_NOTICE = 0.65
+
+
+def review_items(results):
+    """Return unresolved items first, then low-confidence proposals, in roster order."""
+    held, low = [], []
+    for name, result in results.items():
+        if result["status"] == "expert_final":
+            continue
+        for row in result["questions"]:
+            qid = row["id"]
+            score = row["score"]
+            if not score:
+                held.append((name, qid, "", "채점 오류", None))
+                continue
+            for item in score["items"]:
+                p = item["raw_probability"]
+                ref = (name, qid, item["id"])
+                if item["points"] is None:
+                    held.append((*ref, "점수 보류", p))
+                elif p is not None and p < REVIEW_NOTICE:
+                    low.append((*ref, "낮은 확신", p))
+    return held + low
+
+
+def spreadsheet_text(value):
+    """Keep a user-supplied student identifier readable as text in a spreadsheet."""
+    if value.lstrip().startswith(("=", "+", "-", "@")) or value.startswith(("\t", "\r", "\n")):
+        return "'" + value
+    return value
+
+
+def save_gradebook(path, exams, results):
+    """Write current totals (including a genuine zero), with empty cells for missing scores."""
+    question_ids = list(dict.fromkeys(q["id"] for e in exams.values() for q in e["questions"]))
+    statuses = {"expert_final": "강사 확정", "review_required": "보류", "proposed": "채점 제안"}
+    path = Path(path)
+    with tempfile.NamedTemporaryFile(
+        dir=path.parent, mode="w", encoding="utf-8-sig", newline="", delete=False
+    ) as stream:
+        tmp = Path(stream.name)
+        try:
+            writer = csv.writer(stream)
+            writer.writerow(["학생", "상태", "총점", "만점", *question_ids])
+            for name, exam in exams.items():
+                result = results.get(name)
+                if not result:
+                    bounds = [q["maximum"] for q in exam["questions"]]
+                    maximum = sum(bounds) if bounds and None not in bounds else None
+                    writer.writerow(
+                        [
+                            spreadsheet_text(name),
+                            "미채점",
+                            None,
+                            maximum,
+                            *[None for _ in question_ids],
+                        ]
+                    )
+                    continue
+                scores = {r["id"]: (r["score"] or {}).get("total") for r in result["questions"]}
+                writer.writerow(
+                    [
+                        spreadsheet_text(name),
+                        statuses[result["status"]],
+                        result["total"],
+                        result["maximum"],
+                        *[scores.get(q) for q in question_ids],
+                    ]
+                )
+        except BaseException:
+            stream.close()
+            tmp.unlink(missing_ok=True)
+            raise
+    try:
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def open_class_review(exam):
+    exam.current()
+    if not exam.results:
+        raise ValueError("학생을 채점하거나 저장한 결과 JSON을 먼저 여세요.")
+    rows = review_items(exam.results)
+    win = tk.Toplevel(exam.root)
+    win.title("반 전체 검수·성적표")
+    win.transient(exam.root)
+    win.grab_set()
+    panel = ttk.Frame(win, padding=14)
+    panel.pack(fill="both", expand=True)
+    final = sum(r["status"] == "expert_final" for r in exam.results.values())
+    ttk.Label(
+        panel,
+        text=f"채점 {len(exam.results)}/{len(exam.exams)}명  ·  강사 확정 {final}명  ·  우선 확인 {len(rows)}건",
+        style="Summary.TLabel",
+    ).pack(anchor="w", pady=(0, 6))
+    table = exam.table(
+        panel, (("학생", 95), ("문항", 55), ("항목", 55), ("검수 이유", 105), ("확률", 65))
+    )
+    for i, (name, qid, rid, reason, p) in enumerate(rows):
+        table.insert(
+            "",
+            "end",
+            iid=str(i),
+            values=(name, qid, rid or "—", reason, "—" if p is None else f"{p:.4f}"),
+        )
+    buttons = ttk.Frame(panel)
+    buttons.pack(fill="x", pady=(8, 0))
+
+    def inspect():
+        picked = table.selection()
+        if not picked:
+            return
+        name, qid, rid, _, _ = rows[int(picked[0])]
+        win.destroy()
+        exam.change_student(name)
+        exam.phase.select(2)
+        key = f"{qid}:{rid}" if rid else qid
+        exam.grades.selection_set(key)
+        exam.grades.see(key)
+        exam.show_evidence()
+
+    def export():
+        if any(exam.edits.values()):
+            messagebox.showinfo(
+                "성적표 저장", "수정 중인 학생의 총점을 확정한 뒤 성적표를 저장하세요.", parent=win
+            )
+            return
+        dest = filedialog.asksaveasfilename(
+            parent=win,
+            title="반 성적표 CSV 저장",
+            defaultextension=".csv",
+            filetypes=[("CSV", "*.csv")],
+            initialfile="class-grades.csv",
+        )
+        if dest:
+            try:
+                save_gradebook(dest, exam.exams, exam.results)
+            except OSError as error:
+                messagebox.showerror("성적표 저장", str(error), parent=win)
+                return
+            exam.desk.status.set(f"학생별 총점과 문항 점수를 {Path(dest).name}에 저장했습니다.")
+
+    link = ttk.Button(buttons, text="근거 열기", command=inspect)
+    link.pack(side="left")
+    if rows:
+        table.selection_set("0")
+    else:
+        link.state(["disabled"])
+        ttk.Label(buttons, text="우선 확인할 항목이 없습니다.").pack(side="left", padx=5)
+    table.bind("<Double-1>", lambda _event: inspect())
+    table.bind("<Return>", lambda _event: inspect())
+    ttk.Button(buttons, text="반 성적표 CSV 저장", command=export).pack(side="right")

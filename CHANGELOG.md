@@ -1,5 +1,11 @@
 # Changelog
 
+## Desktop v0.1.2
+
+- Start a class with a full marking guide and one combined scan, confirm the exam text and item weights, and assign pages in groups. Teaching assistants can split original pages into student PDFs locally.
+- Transcribe scans and propose grades through the user’s ChatGPT plan in the local open-source app. The official chat export/import route is also available for ChatGPT, Claude, and Gemini. The app validates the returned IDs and evidence and computes totals locally. A decision API remains available as a separate choice.
+- Open the class review queue, inspect held or low-confidence items, export a gradebook, and record manual and assisted time for comparable assignments. No human time savings are assumed.
+
 ## Desktop v0.1.1
 
 - Restored persistent workspace navigation, model selection and a single account panel for the four API providers.

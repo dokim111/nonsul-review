@@ -58,7 +58,7 @@ def compile_rubric(
         "각 item은 id(영문), criterion, levels(키마다 points 수치와 description), citations 배열을 가진다. "
         'citations는 {"source":"L1","quote":"해당 문서의 정확한 연속 문자열","locator":"slide 3"} 형태. '
         '자료에 의존하는 항목에는 근거 인용을 붙인다. 문제 자체의 근거는 source="P". '
-        "서로 중복되지 않는 항목, 허용 별해, 후속 방법점, 등급별 경계가 구체적이어야 한다. "
+        "서로 중복되지 않는 항목, 허용 별해, 앞선 계산 실수 이후에도 인정할 풀이 과정의 부분점수, 등급별 경계가 구체적이어야 한다. "
         'maximum이 null이면 먼저 발문이나 공식 기준의 총점을 읽고, 모두 없으면 100점으로 정규화한다. Return {"maximum":number,"reference":"정답/가능한 대안","items":[...],"conflicts":[]} as JSON.'
     )
 
