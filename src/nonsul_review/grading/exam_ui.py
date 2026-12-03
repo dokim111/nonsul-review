@@ -224,10 +224,13 @@ class ExamWorkspace:
             text.bind("<<Modified>>", lambda _event, k=key: self.source_changed(k))
         self.show_source("paper")
         self.refresh_source_counts()
-        sources.bind("<Configure>", lambda _: self.fit_source_tools())
+        self.root.bind("<Configure>", self.fit_source_tools, add="+")
 
-    def fit_source_tools(self):
-        short = self.root.winfo_height() < 650
+    def fit_source_tools(self, event):
+        # The toplevel also receives descendant events through their bindtags.
+        if event.widget is not self.root:
+            return
+        short = event.height < 650
         if short == self.short_source_view:
             return
         self.short_source_view = short

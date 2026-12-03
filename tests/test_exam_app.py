@@ -215,6 +215,11 @@ def test_short_window_keeps_answer_editor_and_student_tools_accessible(window, m
     monkeypatch.setattr(exam_ui.simpledialog, "askstring", lambda *a, **kw: "학생 B")
     menu.invoke(buttons.index("학생 추가"))
     assert work.active == "학생 B"
-    root.geometry("1100x760")
-    root.update()
+    # Deliver a real Tk Configure event for a taller desktop. This also exercises
+    # the expanded layout on hosted displays that cannot fit a 760px window.
+    root.event_generate("<Configure>", width=900, height=760)
+    root.update_idletasks()
     assert work.student_files.winfo_ismapped() and not work.student_menu.winfo_ismapped()
+    root.event_generate("<Configure>", width=660, height=540)
+    root.update_idletasks()
+    assert work.student_menu.winfo_ismapped() and not work.student_files.winfo_ismapped()
