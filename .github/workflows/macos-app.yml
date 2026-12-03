@@ -1,0 +1,75 @@
+name: macOS desktop app
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/macos-app.yml"
+      - "scripts/desktop_entry.py"
+      - "src/nonsul_review/**"
+      - "pyproject.toml"
+      - "LICENSE"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/macos-app.yml"
+      - "scripts/desktop_entry.py"
+      - "src/nonsul_review/**"
+      - "pyproject.toml"
+      - "LICENSE"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and open ${{ matrix.arch }} app
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            arch: arm64
+          - os: macos-15-intel
+            arch: x86_64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+      - name: Install the checked-out app and builder
+        run: |
+          python -m pip install . "pyinstaller==6.22.3" certifi
+          python -c 'import tkinter; print("Tk", tkinter.TkVersion)'
+          test "$(uname -m)" = "${{ matrix.arch }}"
+      - name: Bundle Python, Tk and the offline example
+        run: |
+          python_license="$(python -c 'import sysconfig; print(sysconfig.get_path("stdlib") + "/LICENSE.txt")')"
+          python -m PyInstaller --clean --noconfirm --windowed --onedir \
+            --name "Nonsul Grader" --specpath "$RUNNER_TEMP" \
+            --osx-bundle-identifier org.nonsulreview.grader \
+            --collect-data nonsul_review --add-data "$PWD/LICENSE:." \
+            --add-data "$python_license:licenses/Python" \
+            --copy-metadata certifi --copy-metadata PyYAML --copy-metadata PyInstaller \
+            scripts/desktop_entry.py
+      - name: Archive and open the exact download
+        run: |
+          archive="Nonsul-Grader-macOS-${{ matrix.arch }}.zip"
+          ditto -c -k --keepParent "dist/Nonsul Grader.app" "$archive"
+          ditto -x -k "$archive" "$RUNNER_TEMP/app-check"
+          cd "$RUNNER_TEMP/app-check"
+          app="Nonsul Grader.app"
+          lipo -verify_arch "${{ matrix.arch }}" "$app/Contents/MacOS/Nonsul Grader"
+          "$app/Contents/MacOS/Nonsul Grader" --smoke-test
+          cd "$GITHUB_WORKSPACE"
+          shasum -a 256 "$archive" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          path: Nonsul-Grader-macOS-${{ matrix.arch }}.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 30

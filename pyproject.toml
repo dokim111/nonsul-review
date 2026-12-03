@@ -47,6 +47,9 @@ dev = [
 nonsul-review = "nonsul_review.cli:main"
 nonsul-grade = "nonsul_review.grading.cli:main"
 
+[project.gui-scripts]
+nonsul-grade-app = "nonsul_review.grading.app:main"
+
 [tool.setuptools]
 include-package-data = false
 

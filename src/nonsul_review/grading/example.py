@@ -8,7 +8,7 @@ from .common import digest, write
 from .scoring import grade
 
 
-def demo(folder):
+def replay_example():
     root = files("nonsul_review.grading").joinpath("fixtures")
     rubric = json.loads(root.joinpath("rubric.json").read_text(encoding="utf8"))
     answer = root.joinpath("answer.md").read_text(encoding="utf8")
@@ -21,6 +21,11 @@ def demo(folder):
 
     result = grade(rubric, answer, "fixture", "illustrative-handwritten", replay)
     result["is_demo"] = True
+    return rubric, answer, result
+
+
+def demo(folder):
+    _, _, result = replay_example()
     path = Path(folder)
     path.mkdir(parents=True, exist_ok=True)
     write(path / "example.score.json", result)

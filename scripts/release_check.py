@@ -29,6 +29,7 @@ PUBLIC_ROOT_FILES = {
     "pyproject.toml",
     "CHANGELOG.md",
     "CONTRIBUTING.md",
+    "채점실 열기.command",
     "MANIFEST.in",
     ".env.example",
     ".gitignore",

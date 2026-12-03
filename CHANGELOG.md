@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added an open-source desktop interface for general rubric grading, instructor review, an offline worked example, and JSON export.
+
 ## 0.2.0 — 2026-12-02
 
 - Added the general grading CLI, four decision adapters, optional generative feedback, and source-linked Markdown transcription.
