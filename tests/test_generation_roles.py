@@ -116,7 +116,7 @@ def test_only_handwritten_answers_use_selected_sol_and_cached_run_is_free(tmp_pa
     advisories = [item for item in result["issues"] if item.get("kind") == "transcription_advisory"]
     assert len(advisories) == 1 and advisories[0]["reason"] == answer_page["transcription_notice"]
     assert result["summary"]["complete"] == 1 and advisories[0]["page"] == 1
-    assert advisories[0] in json.loads(Path(result["issues_path"]).read_text())
+    assert advisories[0] in json.loads(Path(result["issues_path"]).read_text(encoding="utf-8"))
 
     assert source["paper"]["pages"][0]["requested_model"] == CLAUDE_MODEL
     assert source["paper"]["pages"][0]["response_model"] is None
