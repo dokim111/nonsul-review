@@ -140,12 +140,11 @@ def batch(a, rubric):
         lock.unlink(missing_ok=True)
 
 
-def feedback(a):
-    r = validate(load(a.rubric))
-    result = load(a.score)
+def feedback_draft(r, answer, result, provider, tone):
+    validate(r)
     if result["rubric_hash"] != digest(r) or result["status"] == "review_required":
         raise ValueError("rubric mismatch or unresolved criteria; finalize before feedback")
-    body = blocks(Path(a.answer).read_text(encoding="utf-8-sig"))
+    body = blocks(answer)
     if result["answer_hash"] != digest(body):
         raise ValueError("answer changed after grading")
     data = {
@@ -154,7 +153,7 @@ def feedback(a):
         "criteria": r["items"],
         "verdicts": result["items"],
         "answer_blocks": body,
-        "tone": a.tone,
+        "tone": tone,
     }
     task = (
         "학생용 한국어 피드백 초안 작성. 판정 또는 점수를 변경하지 말 것. 새 점수나 수치 등급을 쓰지 말 것. "
@@ -178,18 +177,19 @@ def feedback(a):
                 raise ValueError("feedback lacks verifiable evidence")
             c["quote"] = source_quote(c["quote"], body[c["block_id"]])
 
-    raw, meta = verified_generation(generate, a.gen, task, data, verify)
-    comments = raw["comments"]
-    write(
-        a.out,
-        {
-            "status": "feedback_draft_for_teacher",
-            "fixed_total": result["total"],
-            "score_hash": digest(result),
-            "comments": comments,
-            "generation": meta,
-        },
-    )
+    raw, meta = verified_generation(generate, provider, task, data, verify)
+    return {
+        "status": "feedback_draft_for_teacher",
+        "fixed_total": result["total"],
+        "score_hash": digest(result),
+        "comments": raw["comments"],
+        "generation": meta,
+    }
+
+
+def feedback(a):
+    answer = Path(a.answer).read_text(encoding="utf-8-sig")
+    write(a.out, feedback_draft(load(a.rubric), answer, load(a.score), a.gen, a.tone))
 
 
 def parser():

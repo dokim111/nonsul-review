@@ -1,8 +1,10 @@
 include README.md LICENSE pyproject.toml CHANGELOG.md CONTRIBUTING.md
 include .env.example .gitignore
+include *.command
 recursive-include src/nonsul_review *.py *.txt *.json *.md
 recursive-include examples *.yaml *.md *.json
 recursive-include docs *.md
+include docs/images/grading-app-demo.png
 recursive-include tests *.py
 recursive-include scripts *.py
 recursive-include .github *.yml *.yaml

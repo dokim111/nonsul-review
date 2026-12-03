@@ -1,0 +1,867 @@
+"""Whole-paper grading workspace. Source files and session credentials stay local."""
+
+from __future__ import annotations
+
+import tkinter as tk
+from copy import deepcopy
+from pathlib import Path
+from queue import Empty, Queue
+from tkinter import filedialog, messagebox, simpledialog, ttk
+
+from .exam import demo_exam, exam_batch_cost, finalize_exam, grade_exam_class, prepare_exam
+from .exam_input import document_text
+
+FILE_TYPES = [
+    ("문서·스캔", "*.pdf *.md *.txt *.png *.jpg *.jpeg *.webp"),
+    ("모든 파일", "*"),
+]
+
+
+class ExamWorkspace:
+    def __init__(self, desk, frame):
+        from .app import GENERATORS, JUDGES, reading_area
+
+        self.desk = desk
+        self.root = desk.root
+        self.button = desk.button
+        self.area = reading_area
+        self.active = "학생 1"
+        self.students = {self.active: {"raw": "", "docs": []}}
+        self.docs = {"paper": [], "teacher": []}
+        self.exams = {}
+        self.results = {}
+        self.cache = {}
+        self.binding = None
+        self.edits = {}
+        self.sources = {}
+        self.viewer = {}
+        self.patient = tk.StringVar(value=self.active)
+        self.phase = ttk.Notebook(frame)
+        self.phase.pack(fill="both", expand=True)
+        sources, check, score = (self.stage(n) for n in ("시험 자료", "문항 확인", "시험 결과"))
+        title = ttk.Frame(sources)
+        title.pack(fill="x", pady=(0, 4))
+        ttk.Label(title, text="시험지와 답안 묶음", style="Summary.TLabel").pack(side="left")
+        self.button(title, "시험지 예제", self.load_demo, side="right")
+        ttk.Label(
+            sources,
+            text="시험지 전체를 한 번 열고, 학생별 답안을 모아 문항별 점수와 총점을 확인하세요.",
+            style="Hint.TLabel",
+            wraplength=540,
+        ).pack(anchor="w")
+        action = ttk.Frame(sources)
+        action.pack(side="bottom", fill="x", pady=5)
+        self.button(action, "문항 나누기 · 배정 확인 →", self.prepare, primary=True)
+        source_book = ttk.Notebook(sources)
+        source_book.pack(fill="both", expand=True, pady=5)
+        for key, label in (
+            ("paper", "시험지"),
+            ("answer", "학생 답안"),
+            ("teacher", "채점 기준·해설"),
+        ):
+            page = ttk.Frame(source_book, padding=6)
+            source_book.add(page, text=label)
+            controls = ttk.Frame(page)
+            controls.pack(fill="x")
+            if key == "answer":
+                self.pick_student(controls)
+                self.button(controls, "학생 추가", self.add_student)
+                self.button(controls, "이름 변경", self.rename_student)
+                self.button(controls, "학생 제외", self.remove_student)
+                controls = ttk.Frame(page)
+                controls.pack(fill="x", pady=2)
+                self.button(controls, "이 학생 답안지 추가", lambda: self.open_sources("answer"))
+                self.button(
+                    controls, "여러 학생 추가 · 한 파일씩", lambda: self.open_sources("separate")
+                )
+                self.button(controls, "한 스캔을 학생별로 나누기", self.open_class_scan)
+            else:
+                self.button(controls, label + " 열기", lambda k=key: self.open_sources(k))
+            info = tk.StringVar(value="파일을 열거나 아래에 텍스트를 입력하세요.")
+            self.viewer[key] = info
+            ttk.Label(page, textvariable=info, style="Hint.TLabel", wraplength=535).pack(
+                anchor="w", pady=3
+            )
+            text = self.area(page, 7, undo=True)
+            text.pack(fill="both", expand=True)
+            self.sources[key] = text
+
+        top = ttk.Frame(check)
+        top.pack(fill="x")
+        self.pick_student(top)
+        self.button(top, "문항·답안 수정", self.edit_question)
+        self.button(top, "공통 지문·미배정 확인", self.show_warnings)
+        self.check_info = tk.StringVar(value="시험 자료를 올린 뒤 문항을 나누세요.")
+        ttk.Label(check, textvariable=self.check_info, style="Hint.TLabel", wraplength=550).pack(
+            anchor="w", pady=4
+        )
+        bottom = ttk.Frame(check)
+        bottom.pack(side="bottom", fill="x", pady=2)
+        self.button(bottom, "API 키 등록", self.keys_dialog)
+        self.button(bottom, "이 학생 시험 채점", lambda: self.run(False))
+        self.button(bottom, "모든 학생 시험 채점", lambda: self.run(True), primary=True)
+        models = ttk.Frame(check)
+        models.pack(side="bottom", fill="x", pady=3)
+        ttk.Label(models, text="판단").pack(side="left")
+        judge = ttk.Combobox(
+            models,
+            values=list(JUDGES),
+            textvariable=desk.variables["judge"],
+            state="readonly",
+            width=15,
+        )
+        judge.pack(side="left", padx=3)
+        judge.bind("<<ComboboxSelected>>", desk.switch_judge)
+        ttk.Label(models, text="모델 ID").pack(side="left")
+        ttk.Entry(models, textvariable=desk.variables["model"], width=15).pack(side="left", padx=3)
+        ttk.Label(models, text="생성").pack(side="left")
+        ttk.Combobox(
+            models,
+            values=list(GENERATORS),
+            textvariable=desk.variables["gen"],
+            state="readonly",
+            width=10,
+        ).pack(side="left", padx=3)
+        self.questions = self.table(
+            check, (("번호", 70), ("문제", 245), ("배점", 55), ("답안", 85), ("기준", 80))
+        )
+        self.questions.bind("<<TreeviewSelect>>", lambda _e: self.show_question())
+        self.questions.bind("<Double-1>", lambda _e: self.guarded(self.edit_question))
+        self.preview = self.area(check, 3, state="disabled")
+        self.preview.pack(fill="both", expand=True, pady=3)
+
+        line = ttk.Frame(score)
+        line.pack(fill="x")
+        self.pick_student(line)
+        self.button(line, "시험 결과 JSON 저장", self.export, side="right")
+        self.report = tk.StringVar(
+            value="확인한 문항을 채점하면 학생별 총점과 항목 근거가 나타납니다."
+        )
+        ttk.Label(score, textvariable=self.report, style="Summary.TLabel", wraplength=540).pack(
+            anchor="w", pady=4
+        )
+        actions = ttk.Frame(score)
+        actions.pack(side="bottom", fill="x")
+        ttk.Label(actions, text="검수자").pack(side="left")
+        ttk.Entry(actions, textvariable=desk.variables["reviewer"], width=12).pack(
+            side="left", padx=3
+        )
+        self.button(actions, "선택 항목 수정", self.review_item)
+        self.button(actions, "학생 총점 확정", self.finalize, primary=True)
+        self.grades = self.table(
+            score,
+            (("문항·평가 항목", 230), ("점수", 85), ("등급", 90), ("미보정 확률", 95)),
+            tree=True,
+        )
+        self.grades.bind("<<TreeviewSelect>>", lambda _e: self.show_evidence())
+        self.evidence = self.area(score, 3, state="disabled")
+        self.evidence.pack(fill="both", expand=True, pady=4)
+        self.refresh_pickers()
+        self.phase.bind("<<NotebookTabChanged>>", lambda _evt: self.check_inputs())
+
+    def check_inputs(self):
+        if self.binding is not None and self.signature() != self.binding:
+            self.questions.delete(*self.questions.get_children())
+            self.grades.delete(*self.grades.get_children())
+            self.check_info.set("시험 자료가 바뀌었습니다. 문항을 다시 나누어 배정을 확인하세요.")
+            self.report.set("변경된 시험 자료가 아직 배정되지 않았습니다.")
+            self.replace(self.preview, "", True)
+            self.replace(self.evidence, "", True)
+
+    def guarded(self, action):
+        if self.desk.busy:
+            return
+        try:
+            action()
+        except (ValueError, OSError, KeyError) as exc:
+            messagebox.showerror("시험지 채점", str(exc), parent=self.root)
+
+    def stage(self, title):
+        page = ttk.Frame(self.phase, padding=5)
+        self.phase.add(page, text=title)
+        return page
+
+    def table(self, parent, columns, tree=False):
+        wrapper = ttk.Frame(parent)
+        wrapper.pack(fill="both", expand=True)
+        headings = [k for k, _ in columns]
+        grid = ttk.Treeview(
+            wrapper,
+            columns=headings[1:] if tree else headings,
+            height=3,
+            show="tree headings" if tree else "headings",
+            selectmode="browse",
+        )
+        for index, (name, width) in enumerate(columns):
+            key = "#0" if tree and index == 0 else name
+            grid.heading(key, text=name)
+            grid.column(key, width=width, minwidth=35)
+        bar = ttk.Scrollbar(wrapper, command=grid.yview)
+        bar.pack(side="right", fill="y")
+        grid.configure(yscrollcommand=bar.set)
+        grid.pack(fill="both", expand=True)
+        return grid
+
+    def pick_student(self, parent):
+        if not hasattr(self, "pickers"):
+            self.pickers = []
+        ttk.Label(parent, text="학생").pack(side="left")
+        combo = ttk.Combobox(parent, textvariable=self.patient, state="readonly", width=14)
+        combo.pack(side="left", padx=3)
+        combo.bind("<<ComboboxSelected>>", lambda _event: self.change_student(self.patient.get()))
+        self.pickers.append(combo)
+
+    def refresh_pickers(self):
+        for combo in self.pickers:
+            combo.configure(values=list(self.students))
+        self.patient.set(self.active)
+
+    @staticmethod
+    def replace(widget, text, read_only=False):
+        widget.configure(state="normal")
+        widget.delete("1.0", "end")
+        widget.insert("1.0", text)
+        if read_only:
+            widget.configure(state="disabled")
+
+    def sync(self):
+        self.students[self.active]["raw"] = self.sources["answer"].get("1.0", "end-1c")
+
+    def signature(self):
+        self.sync()
+        return (
+            self.sources["paper"].get("1.0", "end-1c"),
+            self.sources["teacher"].get("1.0", "end-1c"),
+            tuple((name, s["raw"]) for name, s in self.students.items()),
+        )
+
+    def change_student(self, name):
+        self.sync()
+        self.active = name
+        self.refresh_pickers()
+        self.replace(self.sources["answer"], self.students[name]["raw"])
+        self.describe("answer", self.students[name]["docs"])
+        self.draw_questions()
+        self.draw_scores()
+        self.check_inputs()
+
+    def add_student(self):
+        name = simpledialog.askstring("학생 추가", "이름 또는 익명 번호", parent=self.root)
+        if not name or not name.strip():
+            return
+        name = name.strip()
+        if name in self.students:
+            raise ValueError("이름이나 식별 번호가 겹칩니다.")
+        self.students[name] = {"raw": "", "docs": []}
+        self.change_student(name)
+
+    def rename_student(self):
+        name = simpledialog.askstring(
+            "학생 이름", "새 이름 또는 익명 번호", initialvalue=self.active, parent=self.root
+        )
+        if not name or not name.strip() or name.strip() == self.active:
+            return
+        name = name.strip()
+        if name in self.students:
+            raise ValueError("같은 이름의 학생이 있습니다.")
+        fresh = self.binding == self.signature()
+        for record in (self.students, self.exams, self.results, self.edits):
+            if self.active in record:
+                record[name] = record.pop(self.active)
+        self.active = name
+        if fresh:
+            self.binding = self.signature()
+        self.refresh_pickers()
+        self.draw_scores()
+        self.draw_questions()
+
+    def remove_student(self):
+        if len(self.students) < 2:
+            raise ValueError("빈 새 학생을 추가한 뒤 제외할 수 있습니다.")
+        if not messagebox.askyesno(
+            "학생 제외", self.active + " 학생을 이번 시험 목록에서 뺄까요?", parent=self.root
+        ):
+            return
+        fresh = self.binding == self.signature()
+        for record in (self.students, self.exams, self.results, self.edits):
+            record.pop(self.active, None)
+        self.active = next(iter(self.students))
+        self.replace(self.sources["answer"], self.students[self.active]["raw"])
+        self.change_student(self.active)
+        if fresh:
+            self.binding = self.signature()
+
+    def describe(self, key, docs):
+        self.viewer[key].set(
+            " · ".join(f"{d['name']} ({len(d['pages'])}쪽)" for d in docs)
+            or "파일을 열거나 아래에 텍스트를 입력하세요."
+        )
+
+    def add_groups(self, groups, *, disambiguate=False):
+        self.sync()
+        placeholder = self.active == "학생 1" and not any(self.students[self.active].values())
+        taken = set(self.students)
+        if placeholder:
+            taken.remove(self.active)
+        names = []
+        for base, values in groups:
+            name = base
+            number = 2
+            while name in taken:
+                if not disambiguate:
+                    raise ValueError(name + " 학생이 이미 있습니다. 다른 표시명을 쓰세요.")
+                name = f"{base} ({number})"
+                number += 1
+            taken.add(name)
+            names.append((name, values))
+        if not names:
+            return
+        if placeholder:
+            self.students.pop(self.active)
+        self.students.update(names)
+        self.active = names[0][0]
+        self.replace(self.sources["answer"], self.students[self.active]["raw"])
+        self.change_student(self.active)
+
+    def open_class_scan(self):
+        from .exam_roster import assign_scan
+        from .exam_sources import review_files
+
+        path = filedialog.askopenfilename(
+            parent=self.root, title="여러 학생이 담긴 원본 PDF 선택", filetypes=[("PDF", "*.pdf")]
+        )
+        if not path:
+            return
+
+        def reviewed(docs):
+            if docs:
+                assign_scan(
+                    self.desk, path, docs[0], lambda groups: self.add_groups(groups.items())
+                )
+
+        review_files(self.desk, [path], reviewed)
+
+    def open_sources(self, kind):
+        from .exam_sources import review_files
+
+        paths = filedialog.askopenfilenames(
+            parent=self.root, title="시험 자료 선택", filetypes=FILE_TYPES
+        )
+        if not paths:
+            return
+        student = self.active
+
+        def received(docs):
+            if not docs:
+                return
+            if kind == "separate":
+                self.add_groups(
+                    [
+                        (Path(d["name"]).stem or "학생", {"raw": document_text(d), "docs": [d]})
+                        for d in docs
+                    ],
+                    disambiguate=True,
+                )
+                return
+            if kind == "answer" and self.active != student:
+                self.change_student(student)
+            doclist = self.students[student]["docs"] if kind == "answer" else self.docs[kind]
+            widget = self.sources[kind]
+            existing = widget.get("1.0", "end-1c").strip()
+            if (
+                kind != "answer"
+                and existing
+                and not messagebox.askyesno(
+                    "시험 자료 교체", "기존 내용을 선택한 파일로 교체할까요?", parent=self.root
+                )
+            ):
+                return
+            chunks = [document_text(d) for d in docs]
+            if kind == "answer":
+                doclist.extend(docs)
+                if existing:
+                    chunks.insert(0, existing)
+            else:
+                doclist[:] = docs
+            self.replace(widget, "\n\n".join(chunks))
+            self.describe(kind, doclist)
+            self.sync()
+
+        review_files(self.desk, list(paths), received)
+
+    def prepare(self):
+        source = self.signature()
+        if source == self.binding and self.exams:
+            self.phase.select(1)
+            return
+        paper, teacher, answers = source
+        exams = {name: prepare_exam(paper, answer, teacher) for name, answer in answers}
+        if not exams or not all(exam["questions"] for exam in exams.values()):
+            raise ValueError(
+                "시험지의 문항 번호를 확인하세요. 각 문제를 새 줄의 ‘Q1’, ‘Q2’로 구분할 수 있습니다."
+            )
+        previous_answers = {}
+        if self.binding and self.binding[:2] == source[:2] and self.exams:
+            previous_answers = dict(self.binding[2])
+            template = {q["id"]: q for q in next(iter(self.exams.values()))["questions"]}
+            for name, exam in exams.items():
+                if name in self.exams and previous_answers.get(name) == self.students[name]["raw"]:
+                    exams[name] = self.exams[name]
+                else:
+                    for q in exam["questions"]:
+                        shared = template.get(q["id"])
+                        if shared:
+                            q.update(
+                                {key: shared[key] for key in ("problem", "teacher", "maximum")}
+                            )
+        keep = {name for name, answer in answers if previous_answers.get(name) == answer}
+        self.results = {name: r for name, r in self.results.items() if name in keep}
+        self.edits = {name: e for name, e in self.edits.items() if name in keep}
+        self.exams = exams
+        self.binding = source
+        self.draw_questions()
+        self.draw_scores()
+        self.phase.select(1)
+        self.desk.status.set("문항 경계·배점·답안 배정을 원본과 대조한 뒤 채점하세요.")
+
+    def current(self):
+        if self.binding != self.signature() or self.active not in self.exams:
+            raise ValueError(
+                "시험 자료가 변경됐습니다. ‘문항 나누기 · 배정 확인’을 다시 눌러 주세요."
+            )
+        return self.exams[self.active]
+
+    def select_q(self):
+        exam = self.current()
+        selected = self.questions.selection()
+        if not selected:
+            raise ValueError("문항을 선택하세요.")
+        return next(q for q in exam["questions"] if q["id"] == selected[0])
+
+    def draw_questions(self):
+        self.questions.delete(*self.questions.get_children())
+        e = self.exams.get(self.active)
+        if e:
+            missing = sum(not q["answer"].strip() for q in e["questions"])
+            warnings = len(e.get("warnings", []))
+            self.check_info.set(
+                f"{self.active} · {len(e['questions'])}문항 · 답안 비어 있음 {missing} · 확인 알림 {warnings}"
+            )
+            for q in e["questions"]:
+                line = " ".join(q["problem"].split())[:90]
+                self.questions.insert(
+                    "",
+                    "end",
+                    iid=q["id"],
+                    values=(
+                        q["id"],
+                        line,
+                        q["maximum"] if q["maximum"] is not None else "미정",
+                        "배정됨" if q["answer"].strip() else "빈 답안",
+                        "첨부" if q["teacher"].strip() else "생성",
+                    ),
+                )
+            self.questions.selection_set(e["questions"][0]["id"])
+        self.show_question()
+
+    def show_question(self):
+        e = self.exams.get(self.active)
+        ids = self.questions.selection()
+        q = next((v for v in (e or {}).get("questions", []) if ids and v["id"] == ids[0]), None)
+        text = (
+            (
+                "문제\n"
+                + q["problem"]
+                + "\n\n학생 답안\n"
+                + (q["answer"] or "배정된 답안 없음")
+                + "\n\n채점 기준·해설\n"
+                + (q["teacher"] or "생성 예정")
+            )
+            if q
+            else ""
+        )
+        self.replace(self.preview, text, True)
+
+    def show_warnings(self):
+        exam = self.current()
+        win = tk.Toplevel(self.root)
+        win.title("공통 지문과 배정 점검")
+        win.geometry("660x510")
+        text = self.area(win, 16)
+        text.pack(fill="both", expand=True)
+        blocks = [exam.get("context") or "공통 지문 없음", *exam.get("warnings", [])]
+        for key, label in (("unassigned", "미배정 원문"), ("excluded", "대상에서 제외한 원문")):
+            for source, value in exam.get(key, {}).items():
+                if value:
+                    blocks.append(f"{label} · {source}\n{value}")
+        self.replace(text, "\n\n".join(blocks), True)
+        ttk.Button(win, text="닫기", command=win.destroy).pack(pady=4)
+
+    def edit_question(self):
+        q = self.select_q()
+        win = tk.Toplevel(self.root)
+        win.title(self.active + " · " + q["id"])
+        win.geometry("640x570")
+        win.transient(self.root)
+        win.grab_set()
+        body = ttk.Frame(win, padding=10)
+        body.pack(fill="both", expand=True)
+        pts = tk.StringVar(value="" if q["maximum"] is None else str(q["maximum"]))
+        head = ttk.Frame(body)
+        head.pack(fill="x")
+        ttk.Label(head, text="문항 배점").pack(side="left")
+        ttk.Entry(head, width=8, textvariable=pts).pack(side="left", padx=4)
+        ttk.Label(
+            head, text="문제·배점·기준은 모든 학생에게 함께 적용됩니다.", style="Hint.TLabel"
+        ).pack(side="left")
+        edits = {}
+        controls = ttk.Frame(body)
+        controls.pack(side="bottom", fill="x")
+        for key, label in (
+            ("problem", "문제"),
+            ("answer", "선택한 학생 답안"),
+            ("teacher", "교사 배점표·해설"),
+        ):
+            ttk.Label(body, text=label).pack(anchor="w", pady=(4, 0))
+            t = self.area(body, 3)
+            t.pack(fill="both", expand=True)
+            t.insert("1.0", q[key])
+            edits[key] = t
+
+        def save():
+            try:
+                maximum = float(pts.get())
+                if not (0 < maximum < float("inf")):
+                    raise ValueError
+            except ValueError:
+                messagebox.showerror("문항 배점", "배점은 유한한 양수로 입력하세요.", parent=win)
+                return
+            values = {k: v.get("1.0", "end-1c") for k, v in edits.items()}
+            if not values["problem"].strip():
+                messagebox.showerror("문제", "문제가 비어 있습니다.", parent=win)
+                return
+            common_change = (values["problem"], values["teacher"], maximum) != (
+                q["problem"],
+                q["teacher"],
+                q["maximum"],
+            )
+            if not common_change and values["answer"] == q["answer"]:
+                win.destroy()
+                return
+            for name, exam in self.exams.items():
+                row = next(x for x in exam["questions"] if x["id"] == q["id"])
+                row.update(problem=values["problem"], teacher=values["teacher"], maximum=maximum)
+                if name == self.active:
+                    row["answer"] = values["answer"]
+                if common_change or name == self.active:
+                    self.results.pop(name, None)
+                    self.edits.pop(name, None)
+            self.draw_questions()
+            self.questions.selection_set(q["id"])
+            self.draw_scores()
+            win.destroy()
+
+        ttk.Button(controls, text="수정 적용", command=save, style="Primary.TButton").pack(
+            side="right", pady=4
+        )
+        ttk.Button(controls, text="취소", command=win.destroy).pack(side="right", pady=4)
+
+    def keys_dialog(self):
+        win = tk.Toplevel(self.root)
+        win.title("시험 채점 API 연결")
+        win.transient(self.root)
+        panel = ttk.Frame(win, padding=15)
+        panel.pack(fill="both", expand=True)
+        ttk.Label(panel, text="이번 실행에 사용할 API 키", style="Summary.TLabel").pack(anchor="w")
+        for label, provider in (("판단", self.desk.judge()), ("생성·전사", self.desk.provider())):
+            row = ttk.Frame(panel)
+            row.pack(fill="x", pady=5)
+            ttk.Label(row, text=label + " · " + provider).pack(side="left")
+            ttk.Button(row, text="키 입력", command=lambda p=provider: self.desk.set_key(p)).pack(
+                side="right"
+            )
+        ttk.Label(
+            panel,
+            text="계정의 개발자 콘솔에서 만든 키를 붙여 넣으세요. 키는 이 실행에서만 쓰이며 결과 파일에 저장되지 않습니다. Laya는 로컬 서버를 사용합니다.",
+            wraplength=380,
+            style="Hint.TLabel",
+        ).pack(anchor="w", pady=6)
+        ttk.Button(panel, text="닫기", command=win.destroy).pack(anchor="e")
+
+    def run(self, whole_class):
+        self.current()
+        targets = list(self.exams) if whole_class else [self.active]
+        provider = self.desk.judge()
+        generator = self.desk.provider()
+        model = self.desk.variables["model"].get().strip()
+        if not model:
+            raise ValueError("판단 모델 ID를 입력하세요.")
+        planned = {name: deepcopy(self.exams[name]) for name in targets}
+        costs = exam_batch_cost(planned, provider, model, generator, self.cache)
+        n_gen, n_judge = costs["rubrics"], costs["judgments"]
+        if any(self.results.get(n, {}).get("status") == "expert_final" for n in targets):
+            if not messagebox.askyesno(
+                "확정 기록",
+                "이 범위에 이미 검수를 확정한 학생이 있습니다. 저장했던 결과를 다시 제안 상태로 만들까요?",
+                parent=self.root,
+            ):
+                return
+        if not messagebox.askokcancel(
+            "시험지 채점 범위",
+            f"{len(targets)}명 · 문항별 배점과 원문 배정을 확인했습니까?\n판단 {provider} / {model} · 신규 판정 최대 {n_judge}건\n루브릭 {generator} · 신규 생성 최대 {n_gen}건 (형식 검증 시 재요청 가능)\n같은 기준과 기존 성공분은 이 실행 중 재사용합니다.",
+            parent=self.root,
+        ):
+            return
+        signature = self.signature()
+
+        updates = Queue()
+        count = sum(len(e["questions"]) for e in planned.values())
+
+        def work():
+            return grade_exam_class(
+                planned,
+                provider,
+                model,
+                generator,
+                self.cache,
+                on_update=lambda name, row: updates.put((name, row["id"])),
+            )
+
+        def progress(done=0):
+            if not self.desk.busy:
+                return
+            try:
+                while True:
+                    student, qid = updates.get_nowait()
+                    done += 1
+                    self.desk.status.set(
+                        f"시험지 채점 중 · {done}/{count}문항 처리 · {student} {qid}"
+                    )
+            except Empty:
+                self.root.after(150, lambda: progress(done))
+
+        def ready(out):
+            if self.signature() != signature:
+                self.desk.status.set(
+                    "입력이 바뀌어 결과를 적용하지 않았습니다. 최신 입력을 확인하세요."
+                )
+                return
+            self.results.update(out)
+            for name in out:
+                self.edits.pop(name, None)
+            self.draw_scores()
+            self.phase.select(2)
+            self.desk.status.set(f"{len(out)}명 시험 처리 완료. 보류 항목과 근거를 확인하세요.")
+
+        providers = ([generator] if n_gen else []) + ([provider] if n_judge else [])
+        self.desk.start("시험지 채점", providers, work, ready)
+        progress()
+
+    def load_demo(self):
+        if (
+            any(self.sources[k].get("1.0", "end-1c").strip() for k in self.sources) or self.results
+        ) and not messagebox.askyesno(
+            "시험지 예제",
+            "현재 시험 자료와 결과를 두 문항의 오프라인 예제로 교체할까요?",
+            parent=self.root,
+        ):
+            return
+        exam, result = demo_exam()
+        name = "예시 학생"
+        paper = "\n\n".join([exam["context"]] + [q["problem"] for q in exam["questions"]])
+
+        def joined(key):
+            return "\n\n".join(q["id"] + "\n" + q[key] for q in exam["questions"])
+
+        answer = joined("answer")
+        self.students = {name: {"raw": answer, "docs": []}}
+        self.active = name
+        self.docs = {"paper": [], "teacher": []}
+        for k, value in (("paper", paper), ("teacher", joined("teacher")), ("answer", answer)):
+            self.replace(self.sources[k], value)
+            self.viewer[k].set("내장 합성 예제")
+        self.binding = self.signature()
+        self.exams = {name: exam}
+        self.results = {name: result}
+        self.edits = {}
+        self.cache = {}
+        self.refresh_pickers()
+        self.draw_questions()
+        self.draw_scores()
+        self.phase.select(2)
+        self.desk.status.set("두 문항의 기록을 재생했습니다. 외부 API 호출 0회.")
+
+    def draw_scores(self):
+        self.grades.delete(*self.grades.get_children())
+        result = self.results.get(self.active)
+        if not result:
+            self.report.set("이 학생의 시험 채점 결과가 없습니다.")
+        else:
+            total = (
+                "보류"
+                if result["total"] is None
+                else f"{result['total']:g}/{result['maximum']:g}점"
+            )
+            state = "강사 확정" if result["status"] == "expert_final" else "채점 제안"
+            source = " · 오프라인 예제" if result.get("is_demo") else ""
+            self.report.set(
+                f"{self.active} · {state} {total} · 완결 {result['complete']}/{len(result['questions'])}문항{source}"
+            )
+            for row in result["questions"]:
+                qid = row["id"]
+                score = row["score"]
+                points = (
+                    "보류"
+                    if not score or score["total"] is None
+                    else f"{score['total']:g}/{row['maximum']:g}"
+                )
+                self.grades.insert("", "end", iid=qid, text=qid, values=(points, "", ""), open=True)
+                if not score:
+                    continue
+                criteria = {i["id"]: i["criterion"] for i in row["rubric"]["items"]}
+                for item in score["items"]:
+                    rid = item["id"]
+                    p = item["raw_probability"]
+                    raw = "—" if p is None else f"{p:.4f}" + (" · 재검토" if p < 0.65 else "")
+                    planned = self.edits.get(self.active, {}).get(qid, {}).get(rid)
+                    self.grades.insert(
+                        qid,
+                        "end",
+                        iid=qid + ":" + rid,
+                        text=criteria[rid],
+                        values=(
+                            "보류"
+                            if item["points"] is None
+                            else f"{item['points']:g}/{item['maximum']:g}",
+                            "수정 예정 · " + planned["level"] if planned else item["level"] or "—",
+                            raw,
+                        ),
+                    )
+            self.grades.selection_set(result["questions"][0]["id"])
+        self.show_evidence()
+
+    def selected_item(self):
+        ids = self.grades.selection()
+        if not ids or self.active not in self.results:
+            return None, None, None
+        qid, _, rid = ids[0].partition(":")
+        row = next((r for r in self.results[self.active]["questions"] if r["id"] == qid), None)
+        if not row or not row.get("score") or not rid:
+            return row, None, None
+        return (
+            row,
+            next(i for i in row["score"]["items"] if i["id"] == rid),
+            next(i for i in row["rubric"]["items"] if i["id"] == rid),
+        )
+
+    def show_evidence(self):
+        row, item, rule = self.selected_item()
+        text = ""
+        if row:
+            text = row["problem"] + "\n\n학생 답안\n" + (row["answer"] or "배정된 답안 없음")
+            if row.get("error"):
+                text += "\n\n요청 오류 · " + row["error"]
+            if item:
+                details = [
+                    "판정 근거 · "
+                    + str(item.get("evidence_text") or item.get("evidence") or "제공되지 않음")
+                ]
+                if item.get("review_reasons"):
+                    details.append("보류 사유 · " + ", ".join(item["review_reasons"]))
+                for level, v in rule["levels"].items():
+                    details.append(f"{level} · {v['points']:g}점  {v['description']}")
+                text = "\n".join(details) + "\n\n" + text
+        self.replace(self.evidence, text, True)
+
+    def review_item(self):
+        self.current()
+        result = self.results.get(self.active)
+        row, item, rule = self.selected_item()
+        if not result or not item or result["status"] == "expert_final":
+            raise ValueError("검수할 문항 아래의 평가 항목을 선택하세요.")
+        win = tk.Toplevel(self.root)
+        win.title("항목 등급 수정")
+        win.transient(self.root)
+        win.grab_set()
+        panel = ttk.Frame(win, padding=14)
+        panel.pack(fill="both", expand=True)
+        ttk.Label(
+            panel, text=f"{self.active} · {row['id']} · {rule['criterion']}", style="Summary.TLabel"
+        ).pack(anchor="w")
+        ttk.Label(
+            panel,
+            text="\n".join(
+                f"{k} ({v['points']:g}점) · {v['description']}" for k, v in rule["levels"].items()
+            ),
+            wraplength=425,
+        ).pack(anchor="w", pady=6)
+        selected = tk.StringVar(value=item["level"] if item["level"] in rule["levels"] else "")
+        ttk.Combobox(
+            panel, values=list(rule["levels"]), textvariable=selected, state="readonly"
+        ).pack(anchor="w")
+        ttk.Label(panel, text="수정 사유").pack(anchor="w", pady=(6, 0))
+        reason = self.area(panel, 3)
+        reason.configure(width=45)
+        reason.pack(fill="x")
+
+        def save():
+            why = reason.get("1.0", "end-1c").strip()
+            if not why or selected.get() not in rule["levels"]:
+                messagebox.showerror("항목 검수", "등급과 사유를 모두 입력하세요.", parent=win)
+                return
+            self.edits.setdefault(self.active, {}).setdefault(row["id"], {})[item["id"]] = {
+                "level": selected.get(),
+                "reason": why,
+            }
+            self.draw_scores()
+            self.grades.selection_set(row["id"] + ":" + item["id"])
+            win.destroy()
+
+        ttk.Button(panel, text="수정 적용", command=save).pack(pady=5)
+
+    def finalize(self):
+        self.current()
+        result = self.results.get(self.active)
+        if not result:
+            raise ValueError("확정할 시험 채점 결과가 없습니다.")
+        self.results[self.active] = finalize_exam(
+            result, self.edits.get(self.active, {}), self.desk.variables["reviewer"].get()
+        )
+        self.edits.pop(self.active, None)
+        self.draw_scores()
+        self.desk.status.set(f"{self.active}의 전체 시험 점수를 확정했습니다.")
+
+    def snapshot(self):
+        self.current()
+        if not self.results:
+            raise ValueError("저장할 시험 채점 결과가 없습니다.")
+        if any(self.edits.values()):
+            raise ValueError("미확정 수정 사항이 있습니다. 학생 총점을 확정한 뒤 저장하세요.")
+        return {
+            "schema_version": 1,
+            "type": "whole_exam_workspace",
+            "input_paper": self.sources["paper"].get("1.0", "end-1c"),
+            "input_teacher": self.sources["teacher"].get("1.0", "end-1c"),
+            "source_documents": deepcopy(self.docs),
+            "students": [
+                {
+                    "name": name,
+                    "source_documents": deepcopy(values["docs"]),
+                    "input_answer": values["raw"],
+                    "reviewed_exam": self.exams[name],
+                    "result": self.results.get(name),
+                }
+                for name, values in self.students.items()
+            ],
+        }
+
+    def export(self):
+        from .app import save_json
+
+        snapshot = self.snapshot()
+        path = filedialog.asksaveasfilename(
+            parent=self.root, defaultextension=".json", initialfile="exam-results.json"
+        )
+        if path:
+            save_json(path, snapshot)
+            self.desk.status.set("시험 결과와 문항별 검수 기록을 저장했습니다.")
