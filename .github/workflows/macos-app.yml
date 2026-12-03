@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/macos-app.yml"
+      - ".github/desktop-release.txt"
       - "scripts/desktop_entry.py"
       - "src/nonsul_review/**"
       - "pyproject.toml"
@@ -12,6 +13,7 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/macos-app.yml"
+      - ".github/desktop-release.txt"
       - "scripts/desktop_entry.py"
       - "src/nonsul_review/**"
       - "pyproject.toml"
@@ -63,7 +65,7 @@ jobs:
           ditto -x -k "$archive" "$RUNNER_TEMP/app-check"
           cd "$RUNNER_TEMP/app-check"
           app="Nonsul Grader.app"
-          lipo -verify_arch "${{ matrix.arch }}" "$app/Contents/MacOS/Nonsul Grader"
+          lipo "$app/Contents/MacOS/Nonsul Grader" -verify_arch "${{ matrix.arch }}"
           "$app/Contents/MacOS/Nonsul Grader" --smoke-test
           cd "$GITHUB_WORKSPACE"
           shasum -a 256 "$archive" >> "$GITHUB_STEP_SUMMARY"
@@ -73,3 +75,55 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: 30
+
+  version:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check for a new desktop release version
+        id: version
+        env:
+          PREVIOUS: ${{ github.event.before }}
+        run: |
+          if git diff --quiet "$PREVIOUS" "$GITHUB_SHA" -- .github/desktop-release.txt; then exit 0; fi
+          tag=$(cat .github/desktop-release.txt)
+          [[ "$tag" =~ ^desktop-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: [build, version]
+    if: needs.version.outputs.tag != ''
+    runs-on: ubuntu-latest
+    environment: github-release
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: Nonsul-Grader-macOS-*.zip
+          path: release-assets
+          merge-multiple: true
+          skip-decompress: true
+      - name: Publish both tested Mac apps
+        env:
+          APP_TAG: ${{ needs.version.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd release-assets
+          for arch in arm64 x86_64; do
+            file="Nonsul-Grader-macOS-$arch.zip"
+            unzip -tq "$file"
+            unzip -Z1 "$file" "Nonsul Grader.app/Contents/MacOS/Nonsul Grader" >/dev/null
+          done
+          sha256sum Nonsul-Grader-macOS-*.zip > SHA256SUMS.txt
+          gh release create "$APP_TAG" Nonsul-Grader-macOS-*.zip SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "범용 서술형 채점실 · Mac $APP_TAG" \
+            --notes "Apple Silicon은 arm64, Intel Mac은 x86_64 ZIP을 받아 압축을 풀고 Nonsul Grader.app을 여세요. Python과 Tk가 포함돼 있으며 오프라인 예제에는 API 키가 필요 없습니다. Apple 개발자 공증을 받기 전의 공개 검토판입니다."

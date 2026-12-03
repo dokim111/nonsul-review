@@ -4,8 +4,10 @@
 
 ## Mac에서 열기
 
+가장 간단한 방법은 [공개 Mac 앱 다운로드](https://github.com/dokim111/nonsul-review/releases/tag/desktop-v0.1.0)입니다. Apple 메뉴의 **이 Mac에 관하여**에서 칩이 Apple M 시리즈이면 **arm64**, 프로세서가 Intel이면 **x86_64** ZIP을 받습니다. 압축을 풀고 **Nonsul Grader.app**을 여세요. 앱에 Python과 Tk가 포함돼 있으며, 이 공개 검토판은 Apple 개발자 공증을 받기 전입니다.
+
 - **소스 ZIP으로 실행**하려면 저장소 첫 화면에서 **Code → Download ZIP**을 선택합니다. 압축을 모두 풀고 최상단의 **채점실 열기.command**를 두 번 누르세요. Tk가 포함된 Python 3.10 이상이 필요하며 처음 실행할 때 인터넷을 통해 전용 환경에 의존성을 설치합니다. 준비가 끝나면 채점 창이 열립니다. [소스 ZIP 다운로드](https://github.com/dokim111/nonsul-review/archive/refs/heads/main.zip)
-- **조립된 Mac 앱**은 GitHub의 **Actions → macOS desktop app**에서 성공한 실행을 열고 하단 **Artifacts**에서 내려받을 수 있습니다. Apple Silicon은 `Nonsul-Grader-macOS-arm64.zip`, Intel은 `Nonsul-Grader-macOS-x86_64.zip`을 선택합니다. ZIP을 풀고 **Nonsul Grader.app**을 여세요. GitHub 로그인이 필요한 기간 한정 빌드이며 Apple 개발자 공증은 받지 않았습니다. [macOS 빌드 목록](https://github.com/dokim111/nonsul-review/actions/workflows/macos-app.yml)
+- **커밋별 시험 빌드**는 GitHub의 **Actions → macOS desktop app**에서 성공한 실행을 열고 하단 **Artifacts**에서 내려받을 수 있습니다. Apple Silicon은 `Nonsul-Grader-macOS-arm64.zip`, Intel은 `Nonsul-Grader-macOS-x86_64.zip`을 선택합니다. ZIP을 풀고 **Nonsul Grader.app**을 여세요. GitHub 로그인이 필요한 기간 한정 빌드이며 Apple 개발자 공증은 받지 않았습니다. [macOS 빌드 목록](https://github.com/dokim111/nonsul-review/actions/workflows/macos-app.yml)
 
 ## 키 없이 시연하기
 

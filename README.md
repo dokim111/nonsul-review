@@ -4,7 +4,7 @@
 
 ### 데스크톱 앱 실행
 
-1. Mac에서 이 페이지의 **Code → Download ZIP**을 누르고 압축을 풉니다. 폴더 맨 위의 **채점실 열기.command**를 두 번 누릅니다. 소스 실행에는 Tk를 지원하는 Python 3.10 이상이 필요합니다.
+1. [Mac 앱 다운로드](https://github.com/dokim111/nonsul-review/releases/tag/desktop-v0.1.0)에서 Apple Silicon은 **arm64**, Intel은 **x86_64** ZIP을 받아 압축을 풀고 **Nonsul Grader.app**을 엽니다. 소스로 실행하려면 이 페이지의 **Code → Download ZIP**을 누르고 압축을 풉니다. 폴더 맨 위의 **채점실 열기.command**를 두 번 누릅니다. 소스 실행에는 Tk를 지원하는 Python 3.10 이상이 필요합니다.
 2. 앱에서 **예제**를 열면 키 없이 저장된 답안과 항목별 채점 과정을 확인할 수 있습니다. 강사가 검수한 결과는 JSON으로 저장할 수 있습니다.
 3. 실제 답안에는 본인이 선택한 공급자의 API 연결을 사용합니다. 일반 문항으로 시험하려면 저장소의 `examples/grading/`에서 문제·배점표·답안을 고르세요.
 
