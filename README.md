@@ -2,17 +2,17 @@
 
 **강사가 검수하는 범용 서술형 채점 프로그램.** 데스크톱 앱에서 문제와 학생 답안을 열고, 직접 작성하거나 AI로 생성한 채점 기준을 적용해 항목별 등급·근거·확신도를 확인할 수 있습니다. 같은 채점 엔진을 명령줄에서도 실행할 수 있습니다.
 
-화면의 **서술형 채점실**과 실행 파일의 **Nonsul Grader**는 같은 앱입니다. 데스크톱 배포 버전은 0.1.5이며, 채점 엔진의 Python 패키지 이름과 버전은 `nonsul-review` 0.2.0입니다.
+화면의 **서술형 채점실**과 실행 파일의 **Nonsul Grader**는 같은 앱입니다. 데스크톱 배포 버전은 0.1.6이며, 채점 엔진의 Python 패키지 이름과 버전은 `nonsul-review` 0.2.0입니다.
 
 ## 앱 내려받기
 
-[Mac·Windows 공개 다운로드](https://github.com/dokim111/nonsul-review/releases/tag/desktop-v0.1.5)에서 컴퓨터에 맞는 ZIP을 받으세요. 압축을 모두 풀면 별도 Python 설치 없이 사용할 수 있습니다.
+[Mac·Windows 공개 다운로드](https://github.com/dokim111/nonsul-review/releases/tag/desktop-v0.1.6)에서 컴퓨터에 맞는 ZIP을 받으세요. 압축을 모두 풀면 별도 Python 설치 없이 사용할 수 있습니다.
 
 | 컴퓨터 | 받을 파일 | 열 파일 |
 |---|---|---|
-| Apple Silicon Mac (M 시리즈) | [macOS-arm64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.5/Nonsul-Grader-macOS-arm64.zip) | Nonsul Grader.app |
-| Intel Mac | [macOS-x86_64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.5/Nonsul-Grader-macOS-x86_64.zip) | Nonsul Grader.app |
-| Windows x64 | [Windows-x64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.5/Nonsul-Grader-Windows-x64.zip) | Nonsul Grader 폴더의 Nonsul Grader.exe |
+| Apple Silicon Mac (M 시리즈) | [macOS-arm64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.6/Nonsul-Grader-macOS-arm64.zip) | Nonsul Grader.app |
+| Intel Mac | [macOS-x86_64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.6/Nonsul-Grader-macOS-x86_64.zip) | Nonsul Grader.app |
+| Windows x64 | [Windows-x64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.6/Nonsul-Grader-Windows-x64.zip) | Nonsul Grader 폴더의 Nonsul Grader.exe |
 
 ### 한 반을 자동 채점하려면
 
@@ -21,9 +21,9 @@
 
    | 작업 | 선택 방법 |
    |---|---|
-   | 문제·기준 생성 | 처음에는 **Claude Desktop 개인 구독 · Opus 5.5 권장**입니다. **계정 연결·모델**에서 Claude 도구를 등록합니다. 실행 후에는 공식 Claude Desktop의 새 대화에서 직접 모델을 고르고 시작 문구를 보냅니다. |
-   | 학생 답안 전사 | 보통 **기본 생성 경로와 동일**을 유지합니다. 손글씨 이미지만 Sol로 읽으려면 이 행을 **ChatGPT 개인 구독**으로 바꾸고, 계정 목록에 있으면 **gpt-6.2-sol**을 선택합니다. 텍스트 답안은 로컬에서 읽습니다. |
-   | 점수 판단 | **Jev · 판단 API (권장)** 또는 **Gemini Decisions · 판단 API (권장)**를 고르면 해당 개발자 API로 등급·근거·선택 확률을 받습니다. **선택한 구독으로 채점 · 확률 미제공**도 사용할 수 있습니다. |
+   | 문제·기준 생성 | 기본은 **ChatGPT 개인 구독**입니다. **계정 연결·모델 → Continue with ChatGPT**에서 연결하고 계정 목록의 **gpt-6.2-sol → 선택한 모델 사용**을 누릅니다. 개발자 API로 진행하려면 **GPT-6.2 Sol · API**를 직접 선택하세요. |
+   | 학생 답안 전사 | **기본 생성 경로와 동일**을 두면 위에서 고른 Sol이 손글씨를 읽습니다. 전사만 Claude Opus 5.5 등에 맡기려면 이 행에서 경로를 바꿉니다. Markdown 답안은 로컬에서 읽습니다. |
+   | 점수 판단 | 기본은 **Jev · 판단 API (권장)**입니다. **API 키 등록**에서 Jev 키를 넣으세요. **Gemini Decisions · 판단 API (권장)**도 선택할 수 있습니다. 두 판단 API는 항목별 등급·근거·선택 확률을 반환합니다. 별도의 **선택한 구독으로 채점 · 확률 미제공**도 있습니다. |
    | 서술형 피드백 생성 | 필요할 때 체크합니다. 기본 생성 경로를 그대로 쓰거나 이 행에서 피드백을 맡길 구독·API를 따로 고릅니다. |
 
    Google AI 구독도 공식 Antigravity를 통해 연결할 수 있습니다. 생성 작업에 개발자 API를 쓰려면 해당 행에서 **· API** 경로를 직접 선택해 키를 등록하세요. [공급자별 연결과 사용량](docs/subscription-plans.md)

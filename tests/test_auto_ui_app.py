@@ -130,7 +130,7 @@ def test_subscriptions_first_selection_and_provider_specific_connection(
     # The user can register keys in advance; they do not opt into a billable generation route.
     desk.keys["anthropic"] = "fixture_only"
     dialog = set_files(desk.exam.auto_class(), tmp_path)
-    assert dialog.generation.get() == ui.CLAUDE
+    assert dialog.generation.get() == ui.PLAN
     assert ui.JUDGES[dialog.judge.get()][0] == "jev"
     calls = []
 
@@ -313,9 +313,10 @@ def test_answer_ocr_choice_is_separate_optional_and_survives_reopening(desk, tmp
     from types import SimpleNamespace
 
     dialog = set_files(desk.exam.auto_class(), tmp_path)
-    assert dialog.generation.get() == ui.CLAUDE
+    assert dialog.generation.get() == ui.PLAN
     assert dialog.answer_ocr_route.get() == ui.SAME
     assert dialog.ocr_connect.instate(["disabled"])
+    dialog.generation.set(ui.CLAUDE)
     opus = SimpleNamespace(model=ui.CLAUDE_MODEL, session=SimpleNamespace(closed=False))
     sol = SimpleNamespace(model=ui.SOL_MODEL)
     dialog.plans["main", "claude-plan"] = opus
@@ -335,8 +336,10 @@ def test_answer_ocr_choice_is_separate_optional_and_survives_reopening(desk, tmp
     assert opts["answer_ocr_model"] == ui.SOL_MODEL and opts["provider"] == "claude-plan"
     assert "학생 답안 전사" in dialog.details.get() and ui.SOL_MODEL in dialog.details.get()
     dialog.generation.set("Gemini Neon · API")
+    dialog.judge.set("Gemini Decisions · 판단 API (권장)")
     dialog.close()
     other = desk.exam.auto_class()
+    assert ui.JUDGES[other.judge.get()][0] == "gemini"
     assert other.generation.get() == "Gemini Neon · API" and other.answer_ocr_route.get() == ui.PLAN
 
 

@@ -308,6 +308,16 @@ def run_auto_exam(
             raise ValueError("처리 중 원본 파일이 변경되었습니다. 파일을 다시 선택하세요.")
         _write(root / "transcripts.json", docs)
         issues = list(prepared["unresolved"])
+        for page in (docs.get("answer") or {}).get("pages", []):
+            if page.get("transcription_notice"):
+                issues.append(
+                    {
+                        "role": "answer",
+                        "page": page["number"],
+                        "kind": "transcription_advisory",
+                        "reason": page["transcription_notice"],
+                    }
+                )
         groups = prepared["page_groups"]
         pdf_dir = None
         if groups and Path(answer_path).suffix.lower() == ".pdf":

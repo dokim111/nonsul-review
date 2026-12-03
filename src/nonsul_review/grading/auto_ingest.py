@@ -14,6 +14,7 @@ from .exam import APPENDIX, POINTS, TABLE_HEADER, _marker, _table_maximum, build
 from .exam_answer_markers import match_answer_headings
 from .exam_input import TEXT_EXTENSIONS, _page_bytes, _unreadable, read_exam_file
 from .exam_roster import LABEL
+from .transcript_numbers import final_number_notice
 
 ROLES = ("paper", "answer", "teacher")
 OCR_TASK = (
@@ -25,7 +26,8 @@ OCR_TASK = (
     "blank=true는 실제 백지인 경우에만 사용한다. 쪽 번호와 request_id를 되돌려 준다. "
     "roster에는 해당 쪽에서 직접 확인되는 이름·번호 및 양식의 낱장 번호만 넣고 동일 표기를 text에도 보존한다. "
     "role은 첫장이나 이어지는 쪽이라는 표시가 있을 때만 start/continuation, 그 외 unknown. "
-    'JSON {"request_id":"…","page":1,"text":"…","blank":false,"uncertain":false,'
+    "답안에 학생이 최종 답으로 적은 단일 숫자가 보이면 written_final_value에 문자열로 그대로 옮기고, 그 외에는 null로 둔다. "
+    'JSON {"request_id":"…","page":1,"text":"…","blank":false,"uncertain":false,"written_final_value":null,'
     '"roster":{"student_name":null,"student_id":null,"role":"unknown","sheet_page":null,'
     '"sheet_total":null,"uncertain":false}}'
 )
@@ -168,6 +170,14 @@ def _vision(path, doc, page, role, provider, model, generate_fn):
         provider=provider,
     )
     if role == "answer":
+        value = data.get("written_final_value")
+        if type(value) is int and abs(value) < 10**64:
+            value = str(value)
+        if isinstance(value, str) and len(value) <= 64:
+            result["written_final_value"] = value
+            notice = final_number_notice(value, text)
+            if notice:
+                result["transcription_notice"] = notice
         roster = data.get("roster") or {}
         valid = (
             isinstance(roster, dict)
@@ -216,6 +226,8 @@ def _recognize(role, doc, path, options, issues):
                 reviewed=True,
             )
             page.pop("roster", None)
+            page.pop("transcription_notice", None)
+            page.pop("written_final_value", None)
         elif page["status"] not in {"ready", "excluded"} and page.get("source") not in {
             "auto_transcription",
             "manual_review",

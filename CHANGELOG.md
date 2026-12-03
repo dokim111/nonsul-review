@@ -1,5 +1,12 @@
 # Changelog
 
+## Desktop v0.1.6
+
+- Use personal ChatGPT with GPT-6.2 Sol as the first-run recommendation for exam and handwritten answer transcription, rubric drafting and optional feedback. Sol is also the recommended explicit developer API. Jev remains the default scoring API, with Gemini Decisions available as an alternative.
+- Retain instructor-selected routes on reopening the class dialog and the selected model when reconnecting the same ChatGPT account in the app. If a preferred model is unavailable, the instructor selects another model before sending work.
+
+- Show a nonblocking source-review notice when a transcription model separately reports an explicit final integer absent from the same page transcript. Store the observation for instructor review while preserving the score and original transcript.
+
 ## Desktop v0.1.5
 
 - Open a whole-class grading run from the exam home. The same screen opens the offline example, source editor, saved results and marking-guide intake.

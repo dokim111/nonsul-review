@@ -87,7 +87,8 @@ def test_subscription_handles_single_rubric_and_finalized_feedback_without_keys(
             }
         return value, {"provider": code, "requested_model": "fixture"}
 
-    assert desk.single.provider() == "claude-plan"
+    assert desk.single.provider() == "chatgpt-plan"
+    assert desk.provider() == "openai" and desk.judge() == "jev"
     desk.single.choice.set("Google AI 개인 구독")
     fake_generation(monkeypatch, "google-plan", generate)
     monkeypatch.setattr(desk, "accounts", lambda *_: pytest.fail("Unexpected API key prompt"))

@@ -75,7 +75,9 @@ def test_only_handwritten_answers_use_selected_sol_and_cached_run_is_free(tmp_pa
     def sol(provider, task, packet, image=None):
         assert provider == "chatgpt-plan" and image and packet["document_role"] == "answer"
         calls.append("sol answer")
-        return page(packet, "수험번호: A01\n문제 1\n답은 3이다.", "A01"), {
+        observed = page(packet, "수험번호: A01\n문제 1\n답은 3이다.", "A01")
+        observed["written_final_value"] = "864"
+        return observed, {
             "requested_model": SOL_MODEL,
             "response_model": "actual-fixture-sol",
         }
@@ -108,7 +110,14 @@ def test_only_handwritten_answers_use_selected_sol_and_cached_run_is_free(tmp_pa
     assert calls == ["opus paper", "sol answer", "opus rubric", "jev score", "opus feedback"]
     assert result["summary"]["complete"] == 1
     source = json.loads((Path(result["run_dir"]) / "transcripts.json").read_text(encoding="utf-8"))
-    assert source["answer"]["pages"][0]["requested_model"] == SOL_MODEL
+    answer_page = source["answer"]["pages"][0]
+    assert answer_page["requested_model"] == SOL_MODEL and answer_page["status"] == "ready"
+    assert "864" not in answer_page["text"] and answer_page["written_final_value"] == "864"
+    advisories = [item for item in result["issues"] if item.get("kind") == "transcription_advisory"]
+    assert len(advisories) == 1 and advisories[0]["reason"] == answer_page["transcription_notice"]
+    assert result["summary"]["complete"] == 1 and advisories[0]["page"] == 1
+    assert advisories[0] in json.loads(Path(result["issues_path"]).read_text(encoding="utf-8"))
+
     assert source["paper"]["pages"][0]["requested_model"] == CLAUDE_MODEL
     assert source["paper"]["pages"][0]["response_model"] is None
     assert not run_auto_exam(paper, answers, None, tmp_path / "out", **opts)["summary"][
