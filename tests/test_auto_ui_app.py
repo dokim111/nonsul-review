@@ -341,6 +341,11 @@ def test_answer_ocr_choice_is_separate_optional_and_survives_reopening(desk, tmp
 
 
 def test_answer_review_switches_student_and_only_edits_selected_page(desk, tmp_path, monkeypatch):
+    # A user opens this transient review window from the visible grading desk. Updating
+    # the hidden parent instead stalls Aqua's nested update even when mainloop is responsive.
+    desk.root.deiconify()
+    desk.root.update()
+    assert desk.root.winfo_viewable()
     dialog = set_files(desk.exam.auto_class(), tmp_path)
     dialog.last_files = {"answer": tmp_path / "answer.md"}
     called = []
@@ -366,6 +371,10 @@ def test_answer_review_switches_student_and_only_edits_selected_page(desk, tmp_p
     pane = dialog.mapping
     dialog.tabs.select(pane)
     desk.root.update()
+    assert dialog.window.winfo_viewable() and pane.winfo_viewable()
+    assert (
+        pane.source.winfo_viewable() and pane.answer.winfo_viewable() and pane.edit.winfo_viewable()
+    )
     assert pane.source.get("1.0", "end").strip().endswith("원문 가명A 1쪽")
     pane.page.set("2쪽")
     pane.render()
