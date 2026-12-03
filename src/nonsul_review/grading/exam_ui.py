@@ -8,7 +8,7 @@ from pathlib import Path
 from queue import Empty, Queue
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
-from .exam import demo_exam, exam_cost, finalize_exam, grade_exam, prepare_exam
+from .exam import demo_exam, exam_batch_cost, finalize_exam, grade_exam_class, prepare_exam
 from .exam_input import document_text
 
 FILE_TYPES = [
@@ -74,6 +74,7 @@ class ExamWorkspace:
                 self.button(
                     controls, "여러 학생 추가 · 한 파일씩", lambda: self.open_sources("separate")
                 )
+                self.button(controls, "한 스캔을 학생별로 나누기", self.open_class_scan)
             else:
                 self.button(controls, label + " 열기", lambda k=key: self.open_sources(k))
             info = tk.StringVar(value="파일을 열거나 아래에 텍스트를 입력하세요.")
@@ -296,6 +297,50 @@ class ExamWorkspace:
             or "파일을 열거나 아래에 텍스트를 입력하세요."
         )
 
+    def add_groups(self, groups, *, disambiguate=False):
+        self.sync()
+        placeholder = self.active == "학생 1" and not any(self.students[self.active].values())
+        taken = set(self.students)
+        if placeholder:
+            taken.remove(self.active)
+        names = []
+        for base, values in groups:
+            name = base
+            number = 2
+            while name in taken:
+                if not disambiguate:
+                    raise ValueError(name + " 학생이 이미 있습니다. 다른 표시명을 쓰세요.")
+                name = f"{base} ({number})"
+                number += 1
+            taken.add(name)
+            names.append((name, values))
+        if not names:
+            return
+        if placeholder:
+            self.students.pop(self.active)
+        self.students.update(names)
+        self.active = names[0][0]
+        self.replace(self.sources["answer"], self.students[self.active]["raw"])
+        self.change_student(self.active)
+
+    def open_class_scan(self):
+        from .exam_roster import assign_scan
+        from .exam_sources import review_files
+
+        path = filedialog.askopenfilename(
+            parent=self.root, title="여러 학생이 담긴 원본 PDF 선택", filetypes=[("PDF", "*.pdf")]
+        )
+        if not path:
+            return
+
+        def reviewed(docs):
+            if docs:
+                assign_scan(
+                    self.desk, path, docs[0], lambda groups: self.add_groups(groups.items())
+                )
+
+        review_files(self.desk, [path], reviewed)
+
     def open_sources(self, kind):
         from .exam_sources import review_files
 
@@ -310,29 +355,13 @@ class ExamWorkspace:
             if not docs:
                 return
             if kind == "separate":
-                self.sync()
-                for d in docs:
-                    base = Path(d["name"]).stem or "학생"
-                    name = base
-                    number = 2
-                    while name in self.students:
-                        name = f"{base} ({number})"
-                        number += 1
-                    self.students[name] = {"raw": document_text(d), "docs": [d]}
-                first = next(
-                    (k for k, v in self.students.items() if v["docs"] and v["docs"][0] is docs[0]),
-                    None,
+                self.add_groups(
+                    [
+                        (Path(d["name"]).stem or "학생", {"raw": document_text(d), "docs": [d]})
+                        for d in docs
+                    ],
+                    disambiguate=True,
                 )
-                if first:
-                    old_name = self.active
-                    self.change_student(first)
-                    if (
-                        old_name == "학생 1"
-                        and not self.students[old_name]["raw"]
-                        and not self.students[old_name]["docs"]
-                    ):
-                        del self.students[old_name]
-                    self.refresh_pickers()
                 return
             if kind == "answer" and self.active != student:
                 self.change_student(student)
@@ -568,9 +597,8 @@ class ExamWorkspace:
         if not model:
             raise ValueError("판단 모델 ID를 입력하세요.")
         planned = {name: deepcopy(self.exams[name]) for name in targets}
-        costs = [exam_cost(e, provider, model, generator, self.cache) for e in planned.values()]
-        n_gen = sum(c["rubrics"] for c in costs)
-        n_judge = sum(c["judgments"] for c in costs)
+        costs = exam_batch_cost(planned, provider, model, generator, self.cache)
+        n_gen, n_judge = costs["rubrics"], costs["judgments"]
         if any(self.results.get(n, {}).get("status") == "expert_final" for n in targets):
             if not messagebox.askyesno(
                 "확정 기록",
@@ -590,17 +618,14 @@ class ExamWorkspace:
         count = sum(len(e["questions"]) for e in planned.values())
 
         def work():
-            output = {}
-            for name, exam in planned.items():
-                output[name] = grade_exam(
-                    exam,
-                    provider,
-                    model,
-                    generator,
-                    self.cache,
-                    on_update=lambda row, name=name: updates.put((name, row["id"])),
-                )
-            return output
+            return grade_exam_class(
+                planned,
+                provider,
+                model,
+                generator,
+                self.cache,
+                on_update=lambda name, row: updates.put((name, row["id"])),
+            )
 
         def progress(done=0):
             if not self.desk.busy:

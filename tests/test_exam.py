@@ -5,9 +5,11 @@ import pytest
 from nonsul_review.grading.exam import (
     build_rubric,
     demo_exam,
+    exam_batch_cost,
     exam_cost,
     finalize_exam,
     grade_exam,
+    grade_exam_class,
     prepare_exam,
 )
 
@@ -221,3 +223,106 @@ def test_optional_strict_threshold_replays_cached_raw_response_without_rebilling
     strict = grade_exam(exam, "test", "m", "g", cache, call=respond)
     assert len(count) == 2 and strict["complete"] == 0
     assert strict["questions"][0]["score"]["items"][0]["review_reasons"] == ["below_raw_threshold"]
+
+
+def test_class_plan_counts_common_rubrics_once_and_handles_student_local_errors():
+    exam, _ = demo_exam()
+    for row in exam["questions"]:
+        row["teacher"] = ""
+    students = {"가": exam, "나": deepcopy(exam), "다": deepcopy(exam)}
+    students["나"]["questions"][1]["answer"] = "나의 답"
+    students["다"]["questions"][1]["answer"] = ""
+    calls, generations, updates = [], [], []
+    cache = {}
+
+    def build(*args):
+        generations.append(args[1])
+        return generate_with_example_table(*args)
+
+    def unreliable(*args):
+        text = args[2]["answer_blocks"]["b001"]
+        calls.append(text)
+        if text == exam["questions"][0]["answer"] and calls.count(text) == 1:
+            raise RuntimeError("공급자 오류")
+        return decide(*args)
+
+    def run():
+        return grade_exam_class(
+            students,
+            "test",
+            "m",
+            "generator",
+            cache,
+            call=unreliable,
+            rubric_builder=build,
+            on_update=lambda name, row: updates.append((name, row["id"])),
+        )
+
+    assert exam_batch_cost(students, "test", "m", "generator", cache) == {
+        "rubrics": 2,
+        "judgments": 3,
+        "cached": 0,
+    }
+    first = run()
+    assert len(calls) == 3 and len(generations) == 2 and len(updates) == 6
+    assert all(result["questions"][0]["error"] == "공급자 오류" for result in first.values())
+    assert first["가"]["complete"] == first["나"]["complete"] == 1
+    assert first["다"]["complete"] == 0
+    second = run()
+    assert len(calls) == 4 and len(generations) == 2
+    assert second["가"]["total"] == second["나"]["total"] == 10
+    assert second["다"]["total"] is None
+    assert second["다"]["questions"][1]["score"]["items"][0]["review_reasons"] == [
+        "empty_or_missing_answer"
+    ]
+    final = finalize_exam(
+        second["다"],
+        {"Q2": {"R1": {"level": "none", "reason": "학생 다의 원본 백지 확인"}}},
+        "검수자",
+    )
+    assert final["total"] == 4 and second["가"]["total"] == 10
+
+
+def test_class_validates_every_student_before_sending_any_documents():
+    exam, _ = demo_exam()
+    bad = deepcopy(exam)
+    bad["questions"][1]["maximum"] = None
+    with pytest.raises(ValueError, match="나:.*Q2"):
+        grade_exam_class(
+            {"가": exam, "나": bad}, "test", "m", "gen", {}, call=lambda *_: pytest.fail()
+        )
+
+
+def test_failed_shared_rubric_does_not_repeat_until_explicit_retry():
+    exam, _ = demo_exam()
+    exam["questions"][0]["teacher"] = ""
+    other = deepcopy(exam)
+    other["questions"][1]["answer"] += " 학생 나"
+    students = {"가": exam, "나": other}
+    generations = []
+
+    def build(*args):
+        generations.append(1)
+        if len(generations) == 1:
+            raise RuntimeError("생성 서비스 오류")
+        return generate_with_example_table(*args)
+
+    cache = {}
+
+    def run():
+        return grade_exam_class(
+            students, "test", "m", "generator", cache, call=decide, rubric_builder=build
+        )
+
+    first = run()
+    assert len(generations) == 1 and all(r["complete"] == 1 for r in first.values())
+    second = run()
+    assert len(generations) == 2 and all(r["total"] == 10 for r in second.values())
+
+
+def test_explicit_appendix_numbers_do_not_hide_plain_numbered_main_questions():
+    exam = prepare_exam("1. 첫째 (4점)\n2. 둘째 (6점)\n부록\n<1> 별도 연습 (100점)", "")
+    assert [row["maximum"] for row in exam["questions"]] == [4, 6]
+    assert "<1> 별도 연습" in exam["excluded"]["paper"]
+    standalone = prepare_exam("연습문제\n문제 1 (4점)\n채점할 문항", "답안")
+    assert standalone["questions"][0]["maximum"] == 4

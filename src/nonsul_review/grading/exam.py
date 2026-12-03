@@ -65,16 +65,20 @@ def _marker(line, plain=False):
 
 def _sections(text):
     lines = text.splitlines(keepends=True)
+    excluded = ""
+    saw_number = False
+    for index, line in enumerate(lines):
+        if saw_number and APPENDIX.fullmatch(unicodedata.normalize("NFKC", line).strip()):
+            excluded = "".join(lines[index:]).strip()
+            lines = lines[:index]
+            break
+        saw_number = saw_number or _marker(line, plain=True) is not None
     explicit = any(_marker(line) for line in lines)
     parts = []
     start = None
     current = ""
-    prefix = text
-    excluded = ""
+    prefix = "".join(lines)
     for index, line in enumerate(lines):
-        if start is not None and APPENDIX.match(unicodedata.normalize("NFKC", line).strip()):
-            excluded = "".join(lines[index:]).strip()
-            break
         marker = _marker(line, plain=not explicit)
         if marker:
             key, sub = marker
@@ -85,10 +89,9 @@ def _sections(text):
             else:
                 parts.append((current, "".join(lines[start:index]).strip()))
             current, start = key, index
-    else:
-        index = len(lines)
     if start is not None:
-        parts.append((current, "".join(lines[start:index]).strip()))
+        parts.append((current, "".join(lines[start:]).strip()))
+
     return prefix.strip(), parts, excluded
 
 
