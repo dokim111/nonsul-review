@@ -89,6 +89,7 @@ class ExamWorkspace:
         line.pack(fill="x")
         self.pick_student(line)
         self.button(line, "시험 결과 JSON 저장", self.export, side="right")
+        self.button(line, "시험 결과 JSON 열기", self.open_result, side="right")
         self.button(line, "새 시험 시작", self.new_exam, side="right")
         self.report = tk.StringVar(
             value="확인한 문항을 채점하면 학생별 총점과 항목 근거가 나타납니다."
@@ -122,6 +123,7 @@ class ExamWorkspace:
         ttk.Label(title, text="시험 자료 준비", style="Summary.TLabel").pack(side="left")
         self.button(title, "새 시험 시작", self.new_exam, side="right")
         self.button(title, "시험지 예제", self.load_demo, side="right")
+        self.button(title, "시험 결과 JSON 열기", self.open_result, side="right")
 
         cards = ttk.Frame(sources)
         cards.pack(fill="x", pady=(0, 9))
@@ -292,15 +294,18 @@ class ExamWorkspace:
             if key == "paper":
                 self.prepare_button.state(["!disabled"] if text else ["disabled"])
 
-    def new_exam(self):
+    def has_work(self):
         paper, teacher, answers = self.signature()
-        if (
+        return (
             paper.strip()
             or teacher.strip()
             or any(raw.strip() for _, raw in answers)
             or len(answers) > 1
-            or self.results
-        ) and not messagebox.askyesno(
+            or bool(self.results)
+        )
+
+    def new_exam(self):
+        if self.has_work() and not messagebox.askyesno(
             "새 시험 시작",
             "현재 시험의 자료와 저장하지 않은 결과를 비우고 새 시험을 시작할까요?",
             parent=self.root,
@@ -922,6 +927,10 @@ class ExamWorkspace:
                     "판정 근거 · "
                     + str(item.get("evidence_text") or item.get("evidence") or "제공되지 않음")
                 ]
+                if item.get("reviewer_reason"):
+                    details.append("강사 수정 사유 · " + str(item["reviewer_reason"]))
+                if row["score"].get("reviewer"):
+                    details.append("검수자 · " + str(row["score"]["reviewer"]))
                 if item.get("review_reasons"):
                     details.append("보류 사유 · " + ", ".join(item["review_reasons"]))
                 for level, v in rule["levels"].items():
@@ -1010,6 +1019,46 @@ class ExamWorkspace:
                 for name, values in self.students.items()
             ],
         }
+
+    def open_result(self):
+        from .exam_workspace import read_workspace
+
+        path = filedialog.askopenfilename(
+            parent=self.root, title="시험 결과 JSON 열기", filetypes=[("시험 결과 JSON", "*.json")]
+        )
+        if not path:
+            return
+        data = read_workspace(path)
+        if self.has_work() and not messagebox.askyesno(
+            "시험 결과 JSON 열기",
+            "현재 시험 자료와 저장하지 않은 수정을 선택한 결과로 교체할까요?",
+            parent=self.root,
+        ):
+            return
+        entries = data["students"]
+        self.students = {
+            s["name"]: {"raw": s["input_answer"], "docs": s["source_documents"]} for s in entries
+        }
+        self.docs = data["source_documents"]
+        self.exams = {s["name"]: s["reviewed_exam"] for s in entries}
+        self.results = {s["name"]: s["result"] for s in entries if s["result"] is not None}
+        self.edits.clear()
+        self.cache.clear()
+        self.active = next(iter(self.results))
+        for key, value, docs in (
+            ("paper", data["input_paper"], self.docs["paper"]),
+            ("teacher", data["input_teacher"], self.docs["teacher"]),
+            ("answer", self.students[self.active]["raw"], self.students[self.active]["docs"]),
+        ):
+            self.replace(self.sources[key], value)
+            self.sources[key].edit_reset()
+            self.describe(key, docs)
+        self.binding = self.signature()
+        self.refresh_pickers()
+        self.draw_questions()
+        self.draw_scores()
+        self.phase.select(2)
+        self.desk.status.set(f"{Path(path).name} · 저장된 {len(self.results)}명 결과를 열었습니다.")
 
     def export(self):
         from .app import save_json

@@ -4,6 +4,7 @@
 
 - Restored persistent workspace navigation, model selection and a single account panel for the four API providers.
 - Fixed consecutive API key entry. Each provider has a masked field and a paste button, and one save confirms the changes for the current session. Empty fields retain their previous settings.
+- Reopen a saved whole-exam JSON to inspect the original grades and continue instructor review offline.
 - Made the three exam inputs and their readiness visible together. Added a new-exam action that keeps the current session's API keys.
 
 ## Desktop v0.1.0
