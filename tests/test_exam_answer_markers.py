@@ -102,7 +102,7 @@ def test_explicit_questions_protect_inner_steps_and_subproblem_identifiers(tmp_p
     assert "(2) 공헌이익" in exam["questions"][0]["answer"]
     assert not any(q["auto_hold_reasons"] for q in exam["questions"])
     files = inputs(tmp_path)
-    files[0].write_text(PAPER.replace("고정비와", "(1) 고정비와"))
+    files[0].write_text(PAPER.replace("고정비와", "(1) 고정비와"), encoding="utf-8")
     assert (
         next(iter(ingest(*files)["exams"].values()))["answer_heading_review"]["status"] == "review"
     )
