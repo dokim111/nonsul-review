@@ -62,14 +62,12 @@ function endpoints(gen, judge) {
 }
 app.setName('Nonsul Grading Desk');
 app.setPath('userData', join(app.getPath('appData'),'Nonsul Grading Desk'));
-await app.whenReady();
 async function loadPlanSDK() {
   const {createChatGPT} = await import('./.runtime/chatgpt.mjs');
   chatgpt = createChatGPT({appName:'Nonsul Grading Desk',appId:'nonsul-grading-desk',storageDir:join(app.getPath('userData'),'chatgpt'),
   redirectPort:0, sendHostId:true, credentialEncryption:encryption, openBrowser:browser});
 }
 const localSDK = new URL('./.runtime/chatgpt.mjs', import.meta.url);
-if (await access(localSDK).then(()=>true,()=>false)) await loadPlanSDK();
 async function enableResearchConnection() {
   if (chatgpt) return;
   const reply = await dialog.showMessageBox(window, {type:'question', title:'ChatGPT 개인 연구용 연결',
@@ -119,11 +117,16 @@ handle('run', async job => {
       key:k=>keys.get(k) ?? process.env[envNames[k]]});
   });
 });
-session.defaultSession.setPermissionRequestHandler((_wc,_p,cb) => cb(false));
-window = new BrowserWindow({width:1150,height:860,minWidth:680,minHeight:550,backgroundColor:'#f6f5ee',
-  webPreferences:{preload:fileURLToPath(new URL('./preload.cjs',import.meta.url)),sandbox:true,contextIsolation:true,nodeIntegration:false}});
-window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
-window.webContents.on('will-navigate',e=>e.preventDefault());
-window.removeMenu();
-await window.loadURL(page.href);
+// Let the ESM entry point finish loading before Electron emits its ready event.
+export const windowReady = app.whenReady().then(async () => {
+  if (await access(localSDK).then(()=>true,()=>false)) await loadPlanSDK();
+  session.defaultSession.setPermissionRequestHandler((_wc,_p,cb) => cb(false));
+  window = new BrowserWindow({width:1150,height:860,minWidth:680,minHeight:550,backgroundColor:'#f6f5ee',
+    webPreferences:{preload:fileURLToPath(new URL('./preload.cjs',import.meta.url)),sandbox:true,contextIsolation:true,nodeIntegration:false}});
+  window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+  window.webContents.on('will-navigate',e=>e.preventDefault());
+  window.removeMenu();
+  await window.loadURL(page.href);
+});
+windowReady.catch(error => {console.error(error); app.exit(1);});
 app.on('window-all-closed',()=>app.quit());

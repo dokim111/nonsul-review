@@ -11,7 +11,11 @@ permissions:
   contents: read
 jobs:
   desktop:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     defaults:
       run:
@@ -23,8 +27,15 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
       - run: npm ci --no-audit
       - run: node node_modules/electron/install.js
       - run: npm test
-      - name: Test the native Electron window with offline data
+      - name: Test the native Electron window on macOS
+        if: runner.os == 'macOS'
+        run: npm run test:ui
+      - name: Test the native Electron window on Linux
+        if: runner.os == 'Linux'
         run: xvfb-run -a ./node_modules/.bin/electron --no-sandbox test/native.mjs
