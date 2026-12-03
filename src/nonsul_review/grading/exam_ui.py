@@ -39,52 +39,7 @@ class ExamWorkspace:
         self.phase = ttk.Notebook(frame)
         self.phase.pack(fill="both", expand=True)
         sources, check, score = (self.stage(n) for n in ("시험 자료", "문항 확인", "시험 결과"))
-        title = ttk.Frame(sources)
-        title.pack(fill="x", pady=(0, 4))
-        ttk.Label(title, text="시험지와 답안 묶음", style="Summary.TLabel").pack(side="left")
-        self.button(title, "시험지 예제", self.load_demo, side="right")
-        ttk.Label(
-            sources,
-            text="시험지 전체를 한 번 열고, 학생별 답안을 모아 문항별 점수와 총점을 확인하세요.",
-            style="Hint.TLabel",
-            wraplength=540,
-        ).pack(anchor="w")
-        action = ttk.Frame(sources)
-        action.pack(side="bottom", fill="x", pady=5)
-        self.button(action, "문항 나누기 · 배정 확인 →", self.prepare, primary=True)
-        source_book = ttk.Notebook(sources)
-        source_book.pack(fill="both", expand=True, pady=5)
-        for key, label in (
-            ("paper", "시험지"),
-            ("answer", "학생 답안"),
-            ("teacher", "채점 기준·해설"),
-        ):
-            page = ttk.Frame(source_book, padding=6)
-            source_book.add(page, text=label)
-            controls = ttk.Frame(page)
-            controls.pack(fill="x")
-            if key == "answer":
-                self.pick_student(controls)
-                self.button(controls, "학생 추가", self.add_student)
-                self.button(controls, "이름 변경", self.rename_student)
-                self.button(controls, "학생 제외", self.remove_student)
-                controls = ttk.Frame(page)
-                controls.pack(fill="x", pady=2)
-                self.button(controls, "이 학생 답안지 추가", lambda: self.open_sources("answer"))
-                self.button(
-                    controls, "여러 학생 추가 · 한 파일씩", lambda: self.open_sources("separate")
-                )
-                self.button(controls, "한 스캔을 학생별로 나누기", self.open_class_scan)
-            else:
-                self.button(controls, label + " 열기", lambda k=key: self.open_sources(k))
-            info = tk.StringVar(value="파일을 열거나 아래에 텍스트를 입력하세요.")
-            self.viewer[key] = info
-            ttk.Label(page, textvariable=info, style="Hint.TLabel", wraplength=535).pack(
-                anchor="w", pady=3
-            )
-            text = self.area(page, 7, undo=True)
-            text.pack(fill="both", expand=True)
-            self.sources[key] = text
+        self.build_source_workspace(sources)
 
         top = ttk.Frame(check)
         top.pack(fill="x")
@@ -134,6 +89,7 @@ class ExamWorkspace:
         line.pack(fill="x")
         self.pick_student(line)
         self.button(line, "시험 결과 JSON 저장", self.export, side="right")
+        self.button(line, "새 시험 시작", self.new_exam, side="right")
         self.report = tk.StringVar(
             value="확인한 문항을 채점하면 학생별 총점과 항목 근거가 나타납니다."
         )
@@ -158,6 +114,179 @@ class ExamWorkspace:
         self.evidence.pack(fill="both", expand=True, pady=4)
         self.refresh_pickers()
         self.phase.bind("<<NotebookTabChanged>>", lambda _evt: self.check_inputs())
+
+    def build_source_workspace(self, sources):
+        """Show all three inputs and the active editor together, including on a fresh exam."""
+        title = ttk.Frame(sources)
+        title.pack(fill="x", pady=(2, 8))
+        ttk.Label(title, text="시험 자료 준비", style="Summary.TLabel").pack(side="left")
+        self.button(title, "새 시험 시작", self.new_exam, side="right")
+        self.button(title, "시험지 예제", self.load_demo, side="right")
+
+        cards = ttk.Frame(sources)
+        cards.pack(fill="x", pady=(0, 9))
+        panel = ttk.Frame(sources)
+        action = ttk.Frame(sources)
+        action.pack(side="bottom", fill="x", pady=(8, 0))
+        self.prepare_button = self.button(
+            action, "문항 나누기 · 배정 확인 →", self.prepare, primary=True, side="right"
+        )
+        panel.pack(fill="both", expand=True)
+        panel.rowconfigure(0, weight=1)
+        panel.columnconfigure(0, weight=1)
+        self.source_kind = tk.StringVar(value="paper")
+        self.source_counts = {}
+        self.source_pages = {}
+        style = ttk.Style(self.root)
+        style.configure(
+            "ExamSource.Toolbutton",
+            anchor="w",
+            justify="left",
+            background="#f3f4ed",
+            foreground="#304338",
+            padding=(10, 7),
+            borderwidth=1,
+            relief="flat",
+        )
+        style.map(
+            "ExamSource.Toolbutton",
+            background=[("selected", "#deeadf"), ("active", "#e8eee4")],
+            foreground=[("selected", "#164d34")],
+        )
+        for index, (key, label, opener) in enumerate(
+            (
+                ("paper", "시험지", "시험지 열기"),
+                ("answer", "학생 답안", "여러 학생 추가 · 한 파일씩"),
+                ("teacher", "채점 기준·해설", "채점 기준·해설 열기"),
+            )
+        ):
+            cards.columnconfigure(index, weight=1, uniform="sources")
+            card = ttk.Frame(cards)
+            card.grid(row=0, column=index, sticky="nsew", padx=(0, 5 if index < 2 else 0))
+            count = tk.StringVar()
+            self.source_counts[key] = count
+            ttk.Radiobutton(
+                card,
+                textvariable=count,
+                value=key,
+                variable=self.source_kind,
+                command=lambda k=key: self.show_source(k),
+                style="ExamSource.Toolbutton",
+            ).pack(fill="x")
+            self.button(
+                card,
+                opener,
+                lambda k=key: self.open_source_card(k),
+            ).pack_configure(side="top", fill="x", padx=0, pady=(2, 0))
+            page = ttk.Frame(panel)
+            page.grid(row=0, column=0, sticky="nsew")
+            self.source_pages[key] = page
+            if key == "answer":
+                controls = ttk.Frame(page)
+                controls.pack(fill="x", pady=2)
+                self.pick_student(controls)
+                self.button(controls, "학생 추가", self.add_student)
+                self.button(controls, "이름 변경", self.rename_student)
+                self.button(controls, "학생 제외", self.remove_student)
+                controls = ttk.Frame(page)
+                controls.pack(fill="x", pady=(0, 3))
+                self.button(controls, "이 학생 답안지 추가", lambda: self.open_sources("answer"))
+                self.button(controls, "한 스캔을 학생별로 나누기", self.open_class_scan)
+            info = tk.StringVar(value=self.input_hint(key))
+            self.viewer[key] = info
+            heading = ttk.Frame(page)
+            heading.pack(fill="x", pady=(3, 5))
+            ttk.Label(heading, text=label + " 원문", style="Summary.TLabel").pack(anchor="w")
+            ttk.Label(heading, textvariable=info, style="Hint.TLabel", wraplength=475).pack(
+                anchor="w"
+            )
+            text = self.area(page, 6, undo=True)
+            text.pack(fill="both", expand=True)
+            self.sources[key] = text
+            text.bind("<<Modified>>", lambda _event, k=key: self.source_changed(k))
+        self.show_source("paper")
+        self.refresh_source_counts()
+
+    @staticmethod
+    def input_hint(key):
+        return {
+            "paper": "시험지 파일을 열거나 문제를 직접 입력하세요.",
+            "answer": "학생별 파일을 열거나 선택한 학생의 답안을 직접 입력하세요.",
+            "teacher": "고정 배점표나 해설을 입력하세요. 비워 두면 문항별 채점 기준을 생성합니다.",
+        }[key]
+
+    def show_source(self, key):
+        self.source_kind.set(key)
+        for kind, page in self.source_pages.items():
+            if kind == key:
+                page.grid()
+            else:
+                page.grid_remove()
+
+    def open_source_card(self, key):
+        self.show_source(key)
+        self.open_sources("separate" if key == "answer" else key)
+
+    def source_changed(self, key):
+        widget = self.sources[key]
+        if widget.edit_modified():
+            widget.edit_modified(False)
+            self.refresh_source_counts()
+
+    def refresh_source_counts(self):
+        # Use the live editor for the active student; switching students commits its text.
+        active_answer = self.sources["answer"].get("1.0", "end-1c")
+        filled = sum(
+            bool((active_answer if name == self.active else values["raw"]).strip())
+            for name, values in self.students.items()
+        )
+        self.source_counts["answer"].set(f"학생 답안\n입력 {filled}명")
+        for key, label in (("paper", "시험지"), ("teacher", "채점 기준·해설")):
+            text = self.sources[key].get("1.0", "end-1c").strip()
+            docs = self.docs[key]
+            if docs and text:
+                status = f"{len(docs)}개 파일 · {sum(len(doc['pages']) for doc in docs)}쪽"
+            elif text:
+                status = "내용 입력됨"
+            else:
+                status = "선택 입력" if key == "teacher" else "자료 없음"
+            self.source_counts[key].set(f"{label}\n{status}")
+            if key == "paper":
+                self.prepare_button.state(["!disabled"] if text else ["disabled"])
+
+    def new_exam(self):
+        paper, teacher, answers = self.signature()
+        if (
+            paper.strip()
+            or teacher.strip()
+            or any(raw.strip() for _, raw in answers)
+            or len(answers) > 1
+            or self.results
+        ) and not messagebox.askyesno(
+            "새 시험 시작",
+            "현재 시험의 자료와 저장하지 않은 결과를 비우고 새 시험을 시작할까요?",
+            parent=self.root,
+        ):
+            return
+        self.active = "학생 1"
+        self.students = {self.active: {"raw": "", "docs": []}}
+        self.docs = {"paper": [], "teacher": []}
+        self.exams.clear()
+        self.results.clear()
+        self.edits.clear()
+        self.cache.clear()
+        self.binding = None
+        for key, widget in self.sources.items():
+            self.replace(widget, "")
+            widget.edit_reset()
+            self.viewer[key].set(self.input_hint(key))
+        self.refresh_pickers()
+        self.draw_questions()
+        self.draw_scores()
+        self.check_info.set("시험 자료를 올린 뒤 문항을 나누세요.")
+        self.show_source("paper")
+        self.phase.select(0)
+        self.desk.status.set("새 시험을 시작했습니다.")
 
     def check_inputs(self):
         if self.binding is not None and self.signature() != self.binding:
@@ -215,6 +344,7 @@ class ExamWorkspace:
         for combo in self.pickers:
             combo.configure(values=list(self.students))
         self.patient.set(self.active)
+        self.refresh_source_counts()
 
     @staticmethod
     def replace(widget, text, read_only=False):
@@ -293,8 +423,7 @@ class ExamWorkspace:
 
     def describe(self, key, docs):
         self.viewer[key].set(
-            " · ".join(f"{d['name']} ({len(d['pages'])}쪽)" for d in docs)
-            or "파일을 열거나 아래에 텍스트를 입력하세요."
+            " · ".join(f"{d['name']} ({len(d['pages'])}쪽)" for d in docs) or self.input_hint(key)
         )
 
     def add_groups(self, groups, *, disambiguate=False):
@@ -333,8 +462,10 @@ class ExamWorkspace:
         if not path:
             return
 
+        workspace = self.students
+
         def reviewed(docs):
-            if docs:
+            if docs and workspace is self.students:
                 assign_scan(
                     self.desk, path, docs[0], lambda groups: self.add_groups(groups.items())
                 )
@@ -350,9 +481,15 @@ class ExamWorkspace:
         if not paths:
             return
         student = self.active
+        workspace = self.students
 
         def received(docs):
-            if not docs:
+            if not docs or self.students is not workspace:
+                return
+            if kind == "answer" and student not in self.students:
+                self.desk.status.set(
+                    "원본을 검토하는 동안 학생 목록이 달라졌습니다. 학생을 다시 선택하세요."
+                )
                 return
             if kind == "separate":
                 self.add_groups(

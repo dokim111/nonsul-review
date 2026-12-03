@@ -157,3 +157,37 @@ def test_assign_reviewed_scan_to_students_once_with_original_page_numbers(
     assert work.students["S02"]["docs"][0]["excluded_pages"] == [4]
     assert "가람" not in work.students["가람"]["raw"]
     assert "120÷2" in work.students["가람"]["raw"] and "120÷2" not in work.students["S02"]["raw"]
+
+
+def test_three_source_controls_and_start_fresh_without_losing_session_keys(window, monkeypatch):
+    work = window.exam
+    assert work.prepare_button.instate(["disabled"])
+    opened = []
+    monkeypatch.setattr(work, "open_sources", opened.append)
+    for key, opener in (("paper", "paper"), ("answer", "separate"), ("teacher", "teacher")):
+        work.open_source_card(key)
+        assert work.source_kind.get() == key
+        assert opened[-1] == opener
+    work.load_demo()
+    window.root.update()
+    assert work.source_counts["answer"].get().endswith("입력 1명")
+    assert not work.prepare_button.instate(["disabled"])
+    window.keys["jev"] = "demo-session"
+    confirmations = iter((False, True))
+    monkeypatch.setattr(exam_ui.messagebox, "askyesno", lambda *a, **kw: next(confirmations))
+    work.new_exam()
+    assert work.snapshot()["students"][0]["result"]["total"] == 7
+    work.new_exam()
+    window.root.update()
+    assert list(work.students) == ["학생 1"]
+    assert work.sources["paper"].get("1.0", "end-1c") == ""
+    assert not any((work.results, work.exams, work.edits, work.cache, work.binding))
+    assert work.source_kind.get() == "paper"
+    assert work.source_counts["answer"].get().endswith("입력 0명")
+    assert work.prepare_button.instate(["disabled"])
+    assert window.keys["jev"] == "demo-session"
+    work.sources["paper"].insert("end", "Q1 (5점)\n질문")
+    work.sources["answer"].insert("end", "Q1\n답안")
+    window.root.update()
+    assert work.source_counts["answer"].get().endswith("입력 1명")
+    assert work.prepare_button.instate(["!disabled"])

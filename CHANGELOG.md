@@ -1,5 +1,10 @@
 # Changelog
 
+## Desktop v0.1.1
+
+- Restored persistent workspace navigation, model selection and a single account panel for the four API providers.
+- Made the three exam inputs and their readiness visible together. Added a new-exam action that keeps the current session's API keys.
+
 ## Desktop v0.1.0
 
 - Added a Korean desktop interface for whole-exam and single-answer grading on macOS (Apple Silicon and Intel) and Windows x64.
