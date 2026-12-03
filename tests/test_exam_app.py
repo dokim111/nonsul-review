@@ -157,3 +157,144 @@ def test_assign_reviewed_scan_to_students_once_with_original_page_numbers(
     assert work.students["S02"]["docs"][0]["excluded_pages"] == [4]
     assert "가람" not in work.students["가람"]["raw"]
     assert "120÷2" in work.students["가람"]["raw"] and "120÷2" not in work.students["S02"]["raw"]
+
+
+def test_three_source_controls_and_start_fresh_without_losing_session_keys(window, monkeypatch):
+    work = window.exam
+    assert work.prepare_button.instate(["disabled"])
+    opened = []
+    monkeypatch.setattr(work, "open_sources", opened.append)
+    for key, opener in (("paper", "paper"), ("answer", "separate"), ("teacher", "teacher")):
+        work.open_source_card(key)
+        assert work.source_kind.get() == key
+        assert opened[-1] == opener
+    work.load_demo()
+    window.root.update()
+    assert work.source_counts["answer"].get().endswith("입력 1명")
+    assert not work.prepare_button.instate(["disabled"])
+    window.keys["jev"] = "demo-session"
+    confirmations = iter((False, True))
+    monkeypatch.setattr(exam_ui.messagebox, "askyesno", lambda *a, **kw: next(confirmations))
+    work.new_exam()
+    assert work.snapshot()["students"][0]["result"]["total"] == 7
+    work.new_exam()
+    window.root.update()
+    assert list(work.students) == ["학생 1"]
+    assert work.sources["paper"].get("1.0", "end-1c") == ""
+    assert not any((work.results, work.exams, work.edits, work.cache, work.binding))
+    assert work.source_kind.get() == "paper"
+    assert work.source_counts["answer"].get().endswith("입력 0명")
+    assert work.prepare_button.instate(["disabled"])
+    assert window.keys["jev"] == "demo-session"
+    work.sources["paper"].insert("end", "Q1 (5점)\n질문")
+    work.sources["answer"].insert("end", "Q1\n답안")
+    window.root.update()
+    assert work.source_counts["answer"].get().endswith("입력 1명")
+    assert work.prepare_button.instate(["!disabled"])
+
+
+def test_short_window_keeps_answer_editor_and_student_tools_accessible(window, monkeypatch):
+    root = window.root
+    root.geometry("660x540")
+    root.deiconify()
+    work = window.exam
+    work.show_source("answer")
+    root.update()
+    assert work.short_source_view and work.student_menu.winfo_ismapped()
+    assert work.sources["answer"].winfo_ismapped()
+    assert work.sources["answer"].winfo_height() >= 30
+    menu = root.nametowidget(work.student_menu.cget("menu"))
+    buttons = [menu.entrycget(i, "label") for i in range(menu.index("end") + 1)]
+    assert {
+        "학생 추가",
+        "이름 변경",
+        "학생 제외",
+        "이 학생 답안지 추가",
+        "한 스캔을 학생별로 나누기",
+    } == set(buttons)
+    monkeypatch.setattr(exam_ui.simpledialog, "askstring", lambda *a, **kw: "학생 B")
+    menu.invoke(buttons.index("학생 추가"))
+    assert work.active == "학생 B"
+    # Deliver a real Tk Configure event for a taller desktop. This also exercises
+    # the expanded layout on hosted displays that cannot fit a 760px window.
+    root.event_generate("<Configure>", width=900, height=760)
+    root.update_idletasks()
+    assert work.student_files.winfo_ismapped() and not work.student_menu.winfo_ismapped()
+    root.event_generate("<Configure>", width=660, height=540)
+    root.update_idletasks()
+    assert work.student_menu.winfo_ismapped() and not work.student_files.winfo_ismapped()
+
+
+def test_open_exported_workspaces_review_save_and_reopen_without_credentials(
+    window, monkeypatch, tmp_path
+):
+    from copy import deepcopy
+
+    work = window.exam
+    work.load_demo()
+    original = work.snapshot()
+    other = deepcopy(original["students"][0])
+    other["name"] = "학생 B"
+    original["students"].append(other)
+    blank = deepcopy(other)
+    blank.update(name="대기 학생", result=None)
+    original["students"].append(blank)
+    path = tmp_path / "class.json"
+    path.write_text(json.dumps(original), encoding="utf-8")
+    monkeypatch.setattr(exam_ui.messagebox, "askyesno", lambda *_a, **_kw: True)
+    work.new_exam()
+    picked = [path]
+    monkeypatch.setattr(exam_ui.filedialog, "askopenfilename", lambda **_kw: str(picked[0]))
+    work.open_result()
+    assert work.phase.index("current") == 2
+    assert work.snapshot() == original
+    assert not work.cache
+    work.change_student("학생 B")
+    work.grades.selection_set("Q2:R1")
+    work.show_evidence()
+    assert "120÷2" in work.evidence.get("1.0", "end")
+    work.edits["학생 B"] = {"Q2": {"R1": {"level": "full", "reason": "교사가 원본을 확인함"}}}
+    window.variables["reviewer"].set("검토 강사")
+    work.finalize()
+    final = work.snapshot()
+    assert final["students"][1]["result"]["total"] == 10
+    assert final["students"][0]["result"]["status"] == "proposed"
+    saved = tmp_path / "reviewed.json"
+    monkeypatch.setattr(exam_ui.filedialog, "asksaveasfilename", lambda **_kw: str(saved))
+    work.export()
+    picked[0] = saved
+    work.open_result()
+    assert work.snapshot() == final
+    work.change_student("학생 B")
+    work.grades.selection_set("Q2:R1")
+    work.show_evidence()
+    assert "강사 확정" in work.report.get()
+    assert "검토 강사" in work.evidence.get("1.0", "end")
+    assert "교사가 원본을 확인함" in work.evidence.get("1.0", "end")
+    with pytest.raises(ValueError):
+        work.finalize()
+
+
+def test_open_invalid_or_cancelled_workspace_preserves_in_progress_state(
+    window, monkeypatch, tmp_path
+):
+    from copy import deepcopy
+
+    work = window.exam
+    work.load_demo()
+    original = work.snapshot()
+    path = tmp_path / "incoming.json"
+    monkeypatch.setattr(exam_ui.filedialog, "askopenfilename", lambda **_kw: str(path))
+    monkeypatch.setattr(exam_ui.messagebox, "askyesno", lambda *_a, **_kw: False)
+    original_results = work.results
+    work.edits[work.active] = {"Q1": {"R1": {"level": "full", "reason": "검토 중"}}}
+    path.write_text(json.dumps(original), encoding="utf-8")
+    work.open_result()
+    broken = deepcopy(original)
+    broken["students"][0]["result"]["questions"][0]["score"]["items"][0]["points"] = "?"
+    for invalid in ({"type": "unrelated"}, dict(original, schema_version=2), broken):
+        path.write_text(json.dumps(invalid), encoding="utf-8")
+        with pytest.raises(ValueError, match="유효한 결과 파일"):
+            work.open_result()
+    assert work.results is original_results
+    assert work.edits[work.active]["Q1"]["R1"]["reason"] == "검토 중"

@@ -10,11 +10,12 @@ from pathlib import Path
 from queue import Empty, Queue
 from tempfile import NamedTemporaryFile
 from threading import Thread
-from tkinter import filedialog, font, messagebox, simpledialog, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 from tkinter.scrolledtext import ScrolledText
 
 from .cli import feedback_draft
 from .common import digest
+from .desk_layout import ACCENT, INK, LINE, TINT, DeskLayout, show_accounts, style_desk
 from .exam import build_rubric
 from .example import replay_example
 from .providers import JUDGE, KEY, decision
@@ -73,67 +74,6 @@ def save_json(path, value):
         temporary.unlink(missing_ok=True)
 
 
-def style_desk(root):
-    style = ttk.Style(root)
-    if "clam" in style.theme_names():
-        style.theme_use("clam")
-    default_font = font.nametofont("TkDefaultFont", root=root)
-    families = set(font.families(root))
-    family = next(
-        (
-            face
-            for face in ("Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR")
-            if face in families
-        ),
-        default_font.actual("family"),
-    )
-    default_font.configure(family=family, size=10)
-    root.configure(background="#f2f5f8")
-    style.configure(".", background="#f2f5f8", foreground="#172e43", font="TkDefaultFont")
-    style.configure("Title.TLabel", font=(family, 22, "bold"), foreground="#143c52")
-    style.configure("Summary.TLabel", font=(family, 11, "bold"), padding=(0, 3))
-    style.configure("Hint.TLabel", foreground="#435b70")
-    style.configure("TNotebook", borderwidth=0, tabmargins=(0, 0, 0, 4))
-    style.configure(
-        "TNotebook.Tab", padding=(15, 6), background="#e4ebf0", foreground="#3c5366", borderwidth=0
-    )
-    style.map(
-        "TNotebook.Tab", background=[("selected", "#174d61")], foreground=[("selected", "white")]
-    )
-    style.configure(
-        "TButton",
-        padding=(8, 4),
-        background="#ffffff",
-        bordercolor="#b9c8d1",
-        lightcolor="#ffffff",
-        darkcolor="#ffffff",
-        focuscolor="#b4c8d4",
-    )
-    style.map("TButton", background=[("pressed", "#d0dfe7"), ("active", "#e2edf1")])
-    style.configure(
-        "Primary.TButton",
-        background="#17576a",
-        foreground="white",
-        bordercolor="#17576a",
-        lightcolor="#17576a",
-        darkcolor="#17576a",
-    )
-    style.map("Primary.TButton", background=[("pressed", "#113c4d"), ("active", "#226b80")])
-    style.configure(
-        "Treeview",
-        fieldbackground="white",
-        background="white",
-        rowheight=max(27, default_font.metrics("linespace") + 8),
-        borderwidth=0,
-    )
-    style.configure("Treeview.Heading", background="#e2ebf1", foreground="#243f53", padding=(5, 5))
-    style.map(
-        "Treeview", background=[("selected", "#d3e9ee")], foreground=[("selected", "#134654")]
-    )
-    style.configure("TEntry", padding=4, fieldbackground="white")
-    style.configure("TCombobox", padding=3, fieldbackground="white")
-
-
 def reading_area(frame, height, **options):
     area = ScrolledText(
         frame,
@@ -141,16 +81,16 @@ def reading_area(frame, height, **options):
         wrap="word",
         font="TkDefaultFont",
         background="white",
-        foreground="#233747",
-        insertbackground="#174d61",
-        selectbackground="#c6e2ea",
-        selectforeground="#172e43",
+        foreground=INK,
+        insertbackground=ACCENT,
+        selectbackground=TINT,
+        selectforeground=INK,
         relief="flat",
         padx=9,
         pady=6,
         highlightthickness=1,
-        highlightbackground="#c8d4dc",
-        highlightcolor="#377b88",
+        highlightbackground=LINE,
+        highlightcolor=ACCENT,
         **options,
     )
     area.vbar.configure(width=10, borderwidth=0, highlightthickness=0)
@@ -162,7 +102,7 @@ class GradingDesk:
         self.root = root
         style_desk(root)
         root.title("범용 서술형 채점실")
-        root.geometry("960x735")
+        root.geometry("1120x760")
         root.minsize(660, 540)
         self.variables = {}
         self.fields = {}
@@ -173,17 +113,12 @@ class GradingDesk:
         self.busy = False
         self.messages = Queue()
 
-        outer = ttk.Frame(root, padding=(16, 12))
-        outer.pack(fill="both", expand=True)
-        header = ttk.Frame(outer)
-        header.pack(fill="x", pady=(0, 10))
-        ttk.Label(header, text="범용 서술형 채점실", style="Title.TLabel").pack(side="left")
-        self.button(header, "오프라인 예제", self.load_demo, side="right")
-        self.book = ttk.Notebook(outer)
-        self.book.pack(fill="both", expand=True)
+        self.layout = DeskLayout(self)
+        self.book = self.layout.book
         inputs = self.page("문제와 답안")
         criteria = self.page("채점 기준")
         result = self.page("채점과 검수")
+        self.button(inputs, "오프라인 예제", self.load_demo, side="bottom")
         self.editor(inputs, "problem", 6)
         self.editor(inputs, "answer", 8)
         self.button(inputs, "채점 기준 작성 →", lambda: self.book.select(criteria), primary=True)
@@ -242,10 +177,7 @@ class GradingDesk:
         outputs.pack(side="bottom", before=review, fill="x")
         self.button(outputs, "학생 피드백 · API", self.generate_feedback)
         self.button(outputs, "결과 JSON 저장", self.export)
-        self.status = tk.StringVar(value="처음 사용한다면 오프라인 예제를 열어 보세요.")
-        ttk.Label(outer, textvariable=self.status, style="Hint.TLabel", wraplength=610).pack(
-            before=self.book, side="bottom", fill="x", pady=(8, 0)
-        )
+        self.status = tk.StringVar(value="준비됨")
         for key, field in self.fields.items():
             field.bind("<<Modified>>", lambda _evt, k=key: self.changed(k))
         self.variables["max"].trace_add("write", lambda *_: self.invalidate())
@@ -254,10 +186,19 @@ class GradingDesk:
         exam = self.page("시험지 전체 채점")
         self.exam = ExamWorkspace(self, exam)
         self.book.select(exam)
+        self.layout.connect(
+            [
+                ("시험지 전체 채점", exam, "exam"),
+                ("문제와 답안", inputs, "answer"),
+                ("채점 기준", criteria, "rubric"),
+                ("채점과 검수", result, "review"),
+            ],
+            JUDGES,
+        )
         self.root.after(70, self.poll)
 
     def page(self, title):
-        frame = ttk.Frame(self.book, padding=12)
+        frame = ttk.Frame(self.book, padding=(16, 8))
         self.book.add(frame, text=title)
         return frame
 
@@ -374,24 +315,27 @@ class GradingDesk:
     def switch_judge(self, _event):
         self.variables["model"].set(JUDGE[self.judge()] or "jev-latest")
 
+    def accounts(self, provider=None):
+        return show_accounts(self, provider)
+
     def set_key(self, provider):
-        key = simpledialog.askstring(
-            "API 키",
-            f"{provider} 키를 입력하세요. 이 앱 실행 중에만 사용합니다.",
-            show="•",
-            parent=self.root,
-        )
-        if key is not None:
-            self.keys[provider] = key.strip()
-            self.status.set(f"{provider} 키 설정을 변경했습니다.")
+        return self.accounts(provider)
 
     def start(self, label, provider, work, then):
         providers = [provider] if isinstance(provider, str) else list(provider or ())
-        for name in dict.fromkeys(providers):
-            if not (self.keys.get(name) or os.getenv(KEY[name]) or name == "laya"):
-                self.set_key(name)
-                if not self.keys.get(name):
-                    return
+        missing = [
+            name
+            for name in dict.fromkeys(providers)
+            if name != "laya" and not (self.keys.get(name) or os.getenv(KEY[name]))
+        ]
+        if missing:
+            window = self.accounts(missing[0])
+            if window is None:
+                return
+            self.root.wait_window(window)
+            if any(not (self.keys.get(name) or os.getenv(KEY[name])) for name in missing):
+                self.status.set("요청에 필요한 API 키를 설정한 뒤 다시 시도하세요.")
+                return
         # Capture key values on the Tk thread. No widget access from the worker.
         overrides = {KEY[k]: self.keys[k] for k in providers if self.keys.get(k)}
         self.busy = True

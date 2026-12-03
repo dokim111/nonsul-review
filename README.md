@@ -4,19 +4,20 @@
 
 ## 앱 내려받기
 
-[Mac·Windows 공개 다운로드](https://github.com/dokim111/nonsul-review/releases/tag/desktop-v0.1.0)에서 컴퓨터에 맞는 ZIP을 받으세요. 압축을 모두 풀면 별도 Python 설치 없이 사용할 수 있습니다.
+[Mac·Windows 공개 다운로드](https://github.com/dokim111/nonsul-review/releases/tag/desktop-v0.1.1)에서 컴퓨터에 맞는 ZIP을 받으세요. 압축을 모두 풀면 별도 Python 설치 없이 사용할 수 있습니다.
 
 | 컴퓨터 | 받을 파일 | 열 파일 |
 |---|---|---|
-| Apple Silicon Mac (M 시리즈) | [macOS-arm64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.0/Nonsul-Grader-macOS-arm64.zip) | Nonsul Grader.app |
-| Intel Mac | [macOS-x86_64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.0/Nonsul-Grader-macOS-x86_64.zip) | Nonsul Grader.app |
-| Windows x64 | [Windows-x64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.0/Nonsul-Grader-Windows-x64.zip) | Nonsul Grader 폴더의 Nonsul Grader.exe |
+| Apple Silicon Mac (M 시리즈) | [macOS-arm64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.1/Nonsul-Grader-macOS-arm64.zip) | Nonsul Grader.app |
+| Intel Mac | [macOS-x86_64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.1/Nonsul-Grader-macOS-x86_64.zip) | Nonsul Grader.app |
+| Windows x64 | [Windows-x64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.1/Nonsul-Grader-Windows-x64.zip) | Nonsul Grader 폴더의 Nonsul Grader.exe |
 
 1. 앱을 열고 **시험지 전체 채점 → 시험 자료 → 시험지 예제**를 누르세요. 두 문제를 합쳐 **7/10점**이 표시됩니다. 이 예제는 무료이며 로그인이 필요 없습니다.
 2. 실제 시험에서는 **시험지 열기**로 한 회분을 통째로 가져오세요. **학생 답안**에서 여러 학생의 답안을 선택하고, **문항 나누기 · 배정 확인**에서 문항 번호·배점·답안 연결을 점검합니다.
-3. **문항 확인 → API 키 등록**에서 본인이 사용할 공급자의 키를 입력하고 **모든 학생 시험 채점**을 누릅니다. 학생별·항목별 결과와 근거를 보면서 강사가 수정·확정하고 JSON으로 내보낼 수 있습니다.
+3. **계정 연결**에서 사용할 공급자마다 키를 복사해 해당 행의 **붙여넣기**를 누릅니다. **입력한 키 저장**을 한 번 누른 뒤 **모든 학생 시험 채점**을 시작합니다. 학생별·항목별 결과와 근거를 보면서 강사가 수정·확정하고 JSON으로 내보낼 수 있습니다.
+4. 이미 채점한 시험은 **시험 결과 JSON 열기**로 다시 여세요. API 키 없이 저장된 학생별 점수와 근거를 검토할 수 있습니다.
 
-![두 문항의 점수와 근거를 함께 검수하는 범용 채점실](docs/images/grading-exam-demo.png)
+![시험지, 학생 답안, 채점 기준을 한눈에 확인하는 공개 채점실](docs/images/grading-exam-workspace.png)
 
 [그림과 함께 보는 설치·사용 안내](docs/desktop-app.md) · [API 키와 GitHub 설정](docs/api-setup.md) · [앱 소스](src/nonsul_review/grading/app.py) · [MIT 라이선스](LICENSE)
 
