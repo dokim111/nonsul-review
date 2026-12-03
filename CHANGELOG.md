@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## Desktop v0.1.0
 
-- Added an open-source desktop interface for general rubric grading, instructor review, an offline worked example, and JSON export.
+- Added a Korean desktop interface for whole-exam and single-answer grading on macOS (Apple Silicon and Intel) and Windows x64.
+- Added local PDF, image and Markdown import with page review, question alignment, shared per-question rubrics, multiple students, instructor decisions and JSON export.
+- Added offline worked examples and native build checks for the distributed archives. The desktop release has its own tag, independent of the 0.2.0 grading engine.
 
 ## 0.2.0 — 2026-12-02
 

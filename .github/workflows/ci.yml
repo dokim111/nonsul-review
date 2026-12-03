@@ -43,7 +43,32 @@ jobs:
       - name: Install
         run: python -m pip install -e ".[dev]"
       - name: Offline test suite
-        run: python -m pytest --cov=nonsul_review --cov-report=term-missing
+        if: runner.os != 'macOS'
+        run: python -m pytest -o faulthandler_timeout=90 --cov=nonsul_review --cov-report=term-missing
+      - name: Offline core tests on macOS
+        if: runner.os == 'macOS'
+        run: python -m pytest --ignore-glob="tests/test_*_app.py" -o faulthandler_timeout=90 --cov=nonsul_review --cov-report=term-missing
+      - name: Native Tk tests in fresh macOS processes
+        if: runner.os == 'macOS'
+        shell: python
+        run: |
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          pytest = [sys.executable, "-m", "pytest"]
+          suites = [str(path) for path in sorted(Path("tests").glob("test_*_app.py"))]
+          listing = subprocess.check_output([*pytest, "--collect-only", "-q", *suites], text=True)
+          tests = [line for line in listing.splitlines() if line.startswith("tests/") and "::" in line]
+          if not tests:
+              raise SystemExit("No desktop tests were collected on the Mac runner")
+          for test in tests:
+              print("::group::" + test, flush=True)
+              # Each case owns the native window and event loop for its entire process.
+              subprocess.run([*pytest, "-s", "-v", "-o", "faulthandler_timeout=45",
+                              "--cov=nonsul_review", "--cov-append", "--cov-report=", test],
+                             check=True, timeout=120)
+              print("::endgroup::", flush=True)
       - name: Installed command smoke
         run: nonsul-review --version
       - name: Offline demo smoke

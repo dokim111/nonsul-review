@@ -8,14 +8,14 @@ import os
 import tkinter as tk
 from pathlib import Path
 from queue import Empty, Queue
-from tempfile import NamedTemporaryFile, TemporaryDirectory
+from tempfile import NamedTemporaryFile
 from threading import Thread
 from tkinter import filedialog, font, messagebox, simpledialog, ttk
 from tkinter.scrolledtext import ScrolledText
 
 from .cli import feedback_draft
 from .common import digest
-from .documents import compile_rubric, import_table
+from .exam import build_rubric
 from .example import replay_example
 from .providers import JUDGE, KEY, decision
 from .scoring import finalize, grade
@@ -31,32 +31,6 @@ FIELDS = {
 }
 TEXT_TYPES = [("텍스트 · Markdown", "*.md *.txt"), ("모든 파일", "*")]
 NOTICE = 0.65
-
-
-def build_rubric(fields, maximum, provider, fixed):
-    """Use the same document import and generation rules as the CLI."""
-    with TemporaryDirectory() as folder:
-
-        def document(name):
-            value = fields[name]
-            if not value.strip():
-                return None
-            path = Path(folder, name + ".md")
-            path.write_text(value, encoding="utf-8")
-            return path
-
-        problem = document("problem")
-        if not problem:
-            raise ValueError("먼저 문제를 입력하세요.")
-        teacher, policy = document("teacher"), document("policy")
-        if fixed:
-            if not teacher:
-                raise ValueError("교사 기준 칸에 Markdown 배점표를 입력하세요.")
-            return import_table(problem, teacher, maximum, policy)
-        lecture = document("lecture")
-        return compile_rubric(
-            problem, [lecture] if lecture else [], teacher, policy, maximum, provider
-        )
 
 
 def as_table(rubric):
@@ -275,6 +249,11 @@ class GradingDesk:
         for key, field in self.fields.items():
             field.bind("<<Modified>>", lambda _evt, k=key: self.changed(k))
         self.variables["max"].trace_add("write", lambda *_: self.invalidate())
+        from .exam_ui import ExamWorkspace
+
+        exam = self.page("시험지 전체 채점")
+        self.exam = ExamWorkspace(self, exam)
+        self.book.select(exam)
         self.root.after(70, self.poll)
 
     def page(self, title):
@@ -407,31 +386,31 @@ class GradingDesk:
             self.status.set(f"{provider} 키 설정을 변경했습니다.")
 
     def start(self, label, provider, work, then):
-        if provider and not (
-            self.keys.get(provider) or os.getenv(KEY[provider]) or provider == "laya"
-        ):
-            self.set_key(provider)
-            if not self.keys.get(provider):
-                return
-        # Tk is only accessed on the main thread. One provider operation can run at a time.
-        key = self.keys.get(provider)
+        providers = [provider] if isinstance(provider, str) else list(provider or ())
+        for name in dict.fromkeys(providers):
+            if not (self.keys.get(name) or os.getenv(KEY[name]) or name == "laya"):
+                self.set_key(name)
+                if not self.keys.get(name):
+                    return
+        # Capture key values on the Tk thread. No widget access from the worker.
+        overrides = {KEY[k]: self.keys[k] for k in providers if self.keys.get(k)}
         self.busy = True
         self.status.set(label + " 진행 중…")
 
         def run():
             value = error = None
-            old = os.getenv(KEY[provider]) if provider else None
+            previous = {name: os.getenv(name) for name in overrides}
             try:
-                if key:
-                    os.environ[KEY[provider]] = key
+                os.environ.update(overrides)
                 value = work()
             except Exception as exc:
                 error = str(exc)
             finally:
-                if key and old is None:
-                    os.environ.pop(KEY[provider], None)
-                elif key:
-                    os.environ[KEY[provider]] = old
+                for name, prior in previous.items():
+                    if prior is None:
+                        os.environ.pop(name, None)
+                    else:
+                        os.environ[name] = prior
             self.messages.put((then, value, error))
 
         Thread(target=run, daemon=True).start()
@@ -674,6 +653,28 @@ def main(argv=None):
             root.update()
             if desk.score is None or desk.score["total"] != 6 or desk.score["maximum"] != 10:
                 raise RuntimeError("offline GUI fixture did not produce 6/10")
+            desk.exam.load_demo()
+            root.update()
+            sample = desk.exam.snapshot()["students"][0]["result"]
+            if (sample["total"], sample["maximum"], sample["complete"]) != (7, 10, 2):
+                raise RuntimeError("offline exam fixture did not produce 7/10 across two questions")
+            # Exercise the PDFium binary and raster backend included in packaged apps.
+            from tempfile import TemporaryDirectory
+
+            import pypdfium2 as pdfium
+
+            from .exam_input import preview_png, read_exam_file
+
+            with TemporaryDirectory() as folder:
+                pdf_path = Path(folder, "smoke.pdf")
+                with pdfium.PdfDocument.new() as pdf:
+                    pdf.new_page(200, 200).close()
+                    pdf.save(pdf_path)
+                pdf_source = read_exam_file(pdf_path)
+                if len(pdf_source["pages"]) != 1 or not preview_png(
+                    pdf_path, pdf_source, 1
+                ).startswith(b"\x89PNG"):
+                    raise RuntimeError("PDF preview check failed")
         finally:
             root.destroy()
         return 0

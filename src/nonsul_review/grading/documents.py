@@ -151,8 +151,6 @@ def _images(path):
 def transcribe(path, provider, generate_fn=generate):
     path = Path(path)
     records = []
-    markdown = []
-    traces = []
     if path.suffix.lower() in {".md", ".txt"}:
         text = source_text(path)
         for n, line in enumerate(text.splitlines(), 1):
@@ -164,6 +162,22 @@ def transcribe(path, provider, generate_fn=generate):
             "digital_source": True,
             "blocks": records,
         }
+    text, records, traces = transcribe_images(enumerate(_images(path), 1), provider, generate_fn)
+    return text, {
+        "source_sha256": digest(path.read_bytes()),
+        "md_sha256": digest(text.encode()),
+        "render_dpi": 240 if path.suffix.lower() == ".pdf" else None,
+        "coordinate_system": "normalized top-left xyxy",
+        "blocks": records,
+        "generation": traces,
+    }
+
+
+def transcribe_images(numbered_images, provider, generate_fn=generate):
+    """Transcribe selected source pages, preserving original page numbers and validated bounds."""
+    records = []
+    markdown = []
+    traces = []
     task = (
         "원본을 읽는 순서대로 전사한다. 틀린 식도 그대로 두며 풀이 보충 금지. 수식은 LaTeX. "
         "그림은 명시된 표기만 기술한다. 불명확한 부호나 단어는 [[판독불가]]로 쓴다. "
@@ -171,7 +185,7 @@ def transcribe(path, provider, generate_fn=generate):
         'Return JSON {"blocks":[{"text":"...","bbox":[left,top,right,bottom]}]}. '
         "bbox는 왼쪽 위 원점 0~1 좌표. 블록 하나는 하나 이상의 본문 줄이다."
     )
-    for page, image in enumerate(_images(path), 1):
+    for page, image in numbered_images:
         result, meta = generate_fn(provider, task, {"page": page}, image=image)
         traces.append(meta)
         if not isinstance(result.get("blocks"), list) or not result["blocks"]:
@@ -195,14 +209,7 @@ def transcribe(path, provider, generate_fn=generate):
             )
             markdown.append("")
     text = "\n".join(markdown).rstrip() + "\n"
-    return text, {
-        "source_sha256": digest(path.read_bytes()),
-        "md_sha256": digest(text.encode()),
-        "render_dpi": 240 if path.suffix.lower() == ".pdf" else None,
-        "coordinate_system": "normalized top-left xyxy",
-        "blocks": records,
-        "generation": traces,
-    }
+    return text, records, traces
 
 
 def import_table(problem_path, rubric_path, maximum, policy_path=None):

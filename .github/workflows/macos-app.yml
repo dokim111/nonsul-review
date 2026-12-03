@@ -1,4 +1,4 @@
-name: macOS desktop app
+name: Desktop apps (macOS and Windows)
 
 on:
   pull_request:
@@ -25,7 +25,7 @@ permissions:
 
 jobs:
   build:
-    name: Build and open ${{ matrix.arch }} app
+    name: Build and open ${{ matrix.platform }} app
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -34,8 +34,13 @@ jobs:
         include:
           - os: macos-15
             arch: arm64
+            platform: macOS-arm64
           - os: macos-15-intel
             arch: x86_64
+            platform: macOS-x86_64
+          - os: windows-2025
+            arch: AMD64
+            platform: Windows-x64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,23 +49,38 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install the checked-out app and builder
+        run: python -m pip install . "pyinstaller==6.22.3" certifi
+      - name: Bundle Python, Tk, PDFium and the offline examples
+        shell: python
         run: |
-          python -m pip install . "pyinstaller==6.22.3" certifi
-          python -c 'import tkinter; print("Tk", tkinter.TkVersion)'
-          test "$(uname -m)" = "${{ matrix.arch }}"
-      - name: Bundle Python, Tk and the offline example
+          import os
+          import platform
+          import subprocess
+          import sys
+          import sysconfig
+          import tkinter
+          from pathlib import Path
+
+          assert platform.machine().lower() == "${{ matrix.arch }}".lower()
+          print("Tk", tkinter.TkVersion)
+          candidates = [Path(sysconfig.get_path("stdlib")), Path(sys.base_prefix)]
+          license_file = next(folder / "LICENSE.txt" for folder in candidates if (folder / "LICENSE.txt").is_file())
+          command = [
+              sys.executable, "-m", "PyInstaller", "--clean", "--noconfirm", "--windowed", "--onedir",
+              "--name", "Nonsul Grader", "--specpath", os.environ["RUNNER_TEMP"],
+              "--collect-data", "nonsul_review", "--collect-data", "pypdfium2",
+              "--collect-all", "pypdfium2_raw", "--exclude-module", "fitz", "--exclude-module", "pymupdf",
+              "--add-data", f"{Path('LICENSE').resolve()}:.", "--add-data", f"{license_file}:licenses/Python",
+          ]
+          for distribution in ("certifi", "PyYAML", "PyInstaller", "Pillow", "pypdfium2"):
+              command.extend(["--copy-metadata", distribution])
+          if sys.platform == "darwin":
+              command.extend(["--osx-bundle-identifier", "org.nonsulreview.grader"])
+          subprocess.run([*command, "scripts/desktop_entry.py"], check=True)
+      - name: Archive and open the exact Mac download
+        if: runner.os == 'macOS'
         run: |
-          python_license="$(python -c 'import sysconfig; print(sysconfig.get_path("stdlib") + "/LICENSE.txt")')"
-          python -m PyInstaller --clean --noconfirm --windowed --onedir \
-            --name "Nonsul Grader" --specpath "$RUNNER_TEMP" \
-            --osx-bundle-identifier org.nonsulreview.grader \
-            --collect-data nonsul_review --add-data "$PWD/LICENSE:." \
-            --add-data "$python_license:licenses/Python" \
-            --copy-metadata certifi --copy-metadata PyYAML --copy-metadata PyInstaller \
-            scripts/desktop_entry.py
-      - name: Archive and open the exact download
-        run: |
-          archive="Nonsul-Grader-macOS-${{ matrix.arch }}.zip"
+          archive="Nonsul-Grader-${{ matrix.platform }}.zip"
           ditto -c -k --keepParent "dist/Nonsul Grader.app" "$archive"
           ditto -x -k "$archive" "$RUNNER_TEMP/app-check"
           cd "$RUNNER_TEMP/app-check"
@@ -69,9 +89,29 @@ jobs:
           "$app/Contents/MacOS/Nonsul Grader" --smoke-test
           cd "$GITHUB_WORKSPACE"
           shasum -a 256 "$archive" >> "$GITHUB_STEP_SUMMARY"
+      - name: Archive and open the exact Windows download
+        if: runner.os == 'Windows'
+        shell: python
+        run: |
+          import hashlib
+          import os
+          import shutil
+          import subprocess
+          import zipfile
+          from pathlib import Path
+
+          name = "Nonsul Grader"
+          output = Path(shutil.make_archive("Nonsul-Grader-Windows-x64", "zip", "dist", name))
+          restored = Path(os.environ["RUNNER_TEMP"]) / "app-check"
+          with zipfile.ZipFile(output) as archive:
+              assert archive.testzip() is None
+              archive.extractall(restored)
+          subprocess.run([restored / name / (name + ".exe"), "--smoke-test"], cwd=restored, check=True, timeout=120)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf8") as summary:
+              print(hashlib.sha256(output.read_bytes()).hexdigest(), output.name, file=summary)
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          path: Nonsul-Grader-macOS-${{ matrix.arch }}.zip
+          path: Nonsul-Grader-${{ matrix.platform }}.zip
           archive: false
           if-no-files-found: error
           retention-days: 30
@@ -107,23 +147,31 @@ jobs:
     steps:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          pattern: Nonsul-Grader-macOS-*.zip
-          path: release-assets
-          merge-multiple: true
+          pattern: Nonsul-Grader-*.zip
+          path: downloads
+          merge-multiple: false
           skip-decompress: true
-      - name: Publish both tested Mac apps
+          digest-mismatch: error
+      - name: Publish the three tested desktop apps
         env:
           APP_TAG: ${{ needs.version.outputs.tag }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          cd release-assets
-          for arch in arm64 x86_64; do
-            file="Nonsul-Grader-macOS-$arch.zip"
-            unzip -tq "$file"
-            unzip -Z1 "$file" "Nonsul Grader.app/Contents/MacOS/Nonsul Grader" >/dev/null
+          mkdir release-assets
+          for platform in macOS-arm64 macOS-x86_64 Windows-x64; do
+            file="Nonsul-Grader-$platform.zip"
+            files=("downloads/$file"/*)
+            test "${#files[@]}" = 1
+            test -f "${files[0]}"
+            mv "${files[0]}" "release-assets/$file"
+            unzip -tq "release-assets/$file"
+            executable="Nonsul Grader.app/Contents/MacOS/Nonsul Grader"
+            if [[ "$platform" == Windows-x64 ]]; then executable="Nonsul Grader/Nonsul Grader.exe"; fi
+            unzip -Z1 "release-assets/$file" "$executable" >/dev/null
           done
-          sha256sum Nonsul-Grader-macOS-*.zip > SHA256SUMS.txt
-          gh release create "$APP_TAG" Nonsul-Grader-macOS-*.zip SHA256SUMS.txt \
+          cd release-assets
+          sha256sum Nonsul-Grader-*.zip > SHA256SUMS.txt
+          gh release create "$APP_TAG" Nonsul-Grader-*.zip SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "범용 서술형 채점실 · Mac $APP_TAG" \
-            --notes "Apple Silicon은 arm64, Intel Mac은 x86_64 ZIP을 받아 압축을 풀고 Nonsul Grader.app을 여세요. Python과 Tk가 포함돼 있으며 오프라인 예제에는 API 키가 필요 없습니다. Apple 개발자 공증을 받기 전의 공개 검토판입니다."
+            --title "범용 서술형 채점실 · Mac·Windows $APP_TAG" \
+            --notes "Apple Silicon은 macOS-arm64, Intel Mac은 macOS-x86_64 ZIP을 받아 풀고 Nonsul Grader.app을 여세요. Windows 64비트에서는 Windows-x64 ZIP의 전체 압축을 푼 뒤 Nonsul Grader 폴더의 Nonsul Grader.exe를 여세요. Python·Tk·PDF 리더를 포함합니다. 오프라인 예제는 API 키 없이 실행됩니다. Apple 개발자 공증 및 Windows 게시자 서명 전의 공개 검토판입니다."
