@@ -40,7 +40,17 @@ def check_result(result, exam):
             t.strip() for t in (exam["context"], question["problem"]) if t.strip()
         )
         require(row["answer"] == question["answer"] and row["problem"] == problem)
-        require(num(row["maximum"]) == num(question["maximum"]))
+        if row["maximum"] is None:
+            require(
+                question["maximum"] is None
+                and row["score"] is None
+                and row["rubric"] is None
+                and row["status"] == "error"
+                and result["maximum"] is None
+                and result["total"] is None
+            )
+        else:
+            require(num(row["maximum"]) == num(question["maximum"]))
         require(row.get("error") is None or isinstance(row["error"], str))
         rubric, score = row["rubric"], row["score"]
         if rubric is not None:
