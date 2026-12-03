@@ -1,0 +1,14 @@
+:root{font:15px/1.55 "Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;color:#192922;background:#f6f5ef}
+*{box-sizing:border-box}body{margin:0}header{background:#153e32;color:#fff;display:flex;align-items:center;justify-content:space-between;padding:0 max(5vw,20px);height:68px}
+.brand{font-size:20px;font-weight:700;display:flex;align-items:center;gap:12px}.symbol{display:inline-grid;place-items:center;width:31px;height:31px;border:1px solid #a4c5af;border-radius:6px;color:#cde4c2}
+nav{display:flex;gap:3px}button,.file{font:inherit;cursor:pointer;border:1px solid #c1ccc1;border-radius:6px;background:#fff;color:#234738;padding:8px 13px;font-weight:600}
+nav button{border:0;color:#c8d8d0;background:transparent}nav button[aria-current=page]{background:#365b4c;color:white}
+main{max-width:1170px;margin:auto;padding:30px max(4vw,20px) 80px}.heading,.account,.row,.pair{display:flex;align-items:center;gap:12px}.heading,.account{justify-content:space-between}
+h1{font-size:31px;margin:0}h2{font-size:20px;margin:0 0 16px}p{margin:6px 0 14px;color:#54645a}.columns{display:grid;grid-template-columns:1fr 1fr;gap:16px}article{background:#fff;border:1px solid #dbe0d6;border-radius:10px;padding:21px;margin:14px 0}fieldset{border:0;padding:0;margin:0;min-width:0}
+label{display:block;font-size:14px;font-weight:650;margin:9px 0}input,textarea,select{display:block;font:inherit;font-weight:400;width:100%;border:1px solid #c5cec3;border-radius:5px;padding:8px;background:#fdfefa;margin:4px 0 0;color:#152f22}textarea{resize:vertical;min-height:52px}.pair>*{flex:1;min-width:0}.row{flex-wrap:wrap}.row label{margin:0}.file{position:relative;display:inline-block;overflow:hidden}.file input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.major{background:#18533e;color:white;border-color:#18533e;margin-top:10px}.hint{font-size:12px}details{margin:10px 0}summary{cursor:pointer;color:#355c46;font-size:14px;font-weight:600}
+.paper,.item{margin:14px 0;border-top:1px solid #dce3d9;padding-top:10px}.paper p,.item p{margin:3px 0;font-size:14px}.account{padding:12px 0;border-top:1px solid #dae1d9;flex-wrap:wrap}.account p{font-size:13px;margin:3px 0}.account label{flex:1;min-width:180px}.account small{color:#57715c}
+strong#sum{font-size:22px;color:#18533e}.item blockquote{color:#435c49;border-left:3px solid #bdcebc;padding-left:10px;margin:8px 0}.item select,.item input{max-width:440px}.quiet{background:transparent}
+button:hover,.file:hover{filter:brightness(.96)}:focus-visible{outline:3px solid #b68135;outline-offset:2px}button:disabled,fieldset:disabled button{opacity:.45;cursor:wait}
+#status:not(:empty){position:sticky;bottom:8px;padding:12px 16px;border:1px solid #c1cbbf;border-radius:7px;color:#244034;background:#eef5eb;white-space:pre-line}
+#status[data-error=true]{color:#7a2a21;background:#fff0e9} [hidden]{display:none!important}@media(max-width:800px){.columns{grid-template-columns:1fr;gap:0}.heading{gap:8px}main{padding-top:20px}}

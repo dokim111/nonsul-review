@@ -140,7 +140,7 @@ def batch(a, rubric):
         lock.unlink(missing_ok=True)
 
 
-def feedback(a):
+def feedback(a, generate_fn=None):
     r = validate(load(a.rubric))
     result = load(a.score)
     if result["rubric_hash"] != digest(r) or result["status"] == "review_required":
@@ -178,7 +178,7 @@ def feedback(a):
                 raise ValueError("feedback lacks verifiable evidence")
             c["quote"] = source_quote(c["quote"], body[c["block_id"]])
 
-    raw, meta = verified_generation(generate, a.gen, task, data, verify)
+    raw, meta = verified_generation(generate_fn or generate, a.gen, task, data, verify)
     comments = raw["comments"]
     write(
         a.out,
