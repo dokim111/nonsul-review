@@ -132,6 +132,44 @@ def check_generated_text(value):
             raise ValueError("possible corrupted LaTeX newline escape")
 
 
+def _closed_object(properties):
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": list(properties),
+        "additionalProperties": False,
+    }
+
+
+def _scan_schema():
+    nullable_text = {"type": ["string", "null"]}
+    nullable_number = {"type": ["integer", "null"]}
+    roster = _closed_object(
+        {
+            "student_name": nullable_text,
+            "student_id": nullable_text,
+            "role": {"type": "string", "enum": ["start", "continuation", "unknown"]},
+            "sheet_page": nullable_number,
+            "sheet_total": nullable_number,
+            "uncertain": {"type": "boolean"},
+        }
+    )
+    return _closed_object(
+        {
+            "request_id": {"type": "string"},
+            "page": {"type": "integer"},
+            "text": {"type": "string"},
+            "blank": {"type": "boolean"},
+            "uncertain": {"type": "boolean"},
+            "roster": roster,
+            "written_final_value": {
+                **nullable_text,
+                "description": "Single numeric final answer explicitly written by the student, otherwise null. Never calculate or correct it.",
+            },
+        }
+    )
+
+
 def generate(provider, task, data, image=None, transport=request):
     model = GEN[provider]
     system = (
@@ -140,11 +178,26 @@ def generate(provider, task, data, image=None, transport=request):
         + task
     )
     prompt = packed(data)
+    is_scan = image is not None and {"document_role", "page", "request_id"}.issubset(data)
+    scan_schema = _scan_schema() if is_scan else None
     mime, encoded = (
         (None, None) if image is None else (image[0], base64.b64encode(image[1]).decode())
     )
     if provider == "openai":
-        parts = [{"type": "input_text", "text": prompt}]
+        parts = [
+            {
+                "type": "input_text",
+                "text": "Return the requested JSON object. Input data:\n" + prompt,
+            }
+        ]
+        response_format = {"type": "json_object"}
+        if scan_schema:
+            response_format = {
+                "type": "json_schema",
+                "name": "transcribed_page",
+                "strict": True,
+                "schema": scan_schema,
+            }
         if image:
             parts.append({"type": "input_image", "image_url": f"data:{mime};base64,{encoded}"})
         raw, sec = transport(
@@ -154,7 +207,8 @@ def generate(provider, task, data, image=None, transport=request):
                 "model": model,
                 "instructions": system,
                 "input": [{"role": "user", "content": parts}],
-                "text": {"format": {"type": "json_object"}},
+                "text": {"format": response_format},
+                "store": False,
             },
         )
         output = "".join(
@@ -188,28 +242,29 @@ def generate(provider, task, data, image=None, transport=request):
             parts.append(
                 {"type": "image", "source": {"type": "base64", "media_type": mime, "data": encoded}}
             )
-        raw, sec = transport(
-            provider,
-            "/v1/messages",
-            {
-                "model": model,
-                "max_tokens": 8192,
-                "system": system,
-                "messages": [{"role": "user", "content": parts}],
-                "tools": [
-                    {
-                        "name": "submit_result",
-                        "description": "Return the requested result fields.",
-                        "input_schema": {
-                            "type": "object",
-                            "properties": {},
-                            "additionalProperties": True,
-                        },
-                    }
-                ],
-                "tool_choice": {"type": "tool", "name": "submit_result"},
-            },
-        )
+        payload = {
+            "model": model,
+            "max_tokens": 8192,
+            "system": system,
+            "messages": [{"role": "user", "content": parts}],
+        }
+        if scan_schema:
+            payload["output_config"] = {"format": {"type": "json_schema", "schema": scan_schema}}
+        else:
+            # Opus 5.5 supports auto tool choice. The parser accepts tool or JSON text replies.
+            payload["tools"] = [
+                {
+                    "name": "submit_result",
+                    "description": "Return the JSON object requested by the instructor.",
+                    "input_schema": {
+                        "type": "object",
+                        "properties": {},
+                        "additionalProperties": True,
+                    },
+                }
+            ]
+            payload["tool_choice"] = {"type": "auto"}
+        raw, sec = transport(provider, "/v1/messages", payload)
         output = "".join(c["text"] for c in raw.get("content", []) if c.get("type") == "text")
     if provider == "anthropic":
         calls = [

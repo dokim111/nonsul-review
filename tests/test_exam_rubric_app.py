@@ -17,9 +17,12 @@ def test_rubric_review_does_not_replace_until_instructor_approval():
     from types import SimpleNamespace
 
     from nonsul_review.grading.exam_rubric_review import review_teacher_table
+    from nonsul_review.grading.single_generation_ui import SingleGeneration
 
     got = []
     desk = SimpleNamespace(root=root, busy=False, provider=lambda: "gemini")
+
+    desk.single = SingleGeneration(desk)
 
     def button(w, label):
         for child in w.winfo_children():

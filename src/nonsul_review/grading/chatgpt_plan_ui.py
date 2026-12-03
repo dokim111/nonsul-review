@@ -8,6 +8,7 @@ from tkinter import messagebox, ttk
 
 from .chatgpt_auth import ConsentNeeded, PlanError, RetryRegistration, login, registrations
 from .chatgpt_plan import PlanGenerator, models
+from .generation_preferences import SOL_MODEL
 
 
 def with_chatgpt_plan(desk, parent, on_ready):
@@ -81,14 +82,14 @@ def with_chatgpt_plan(desk, parent, on_ready):
         slug = (
             preferred
             if preferred in session.catalog
-            else (
-                "gpt-6.2-sol"
-                if "gpt-6.2-sol" in session.catalog
-                else next(iter(session.catalog), None)
-            )
+            else (SOL_MODEL if SOL_MODEL in session.catalog else next(iter(session.catalog), None))
         )
         model_var.set(next((k for k, v in model_map.items() if v == slug), ""))
-        notice.set("연결됨 · 이 계정의 모델을 선택하세요.")
+        notice.set(
+            "연결됨 · 이 계정의 모델을 선택하세요. 손글씨 전사 권장 · GPT-6.2 Sol"
+            if SOL_MODEL in session.catalog
+            else "연결됨 · 이 계정에서 제공하는 모델을 선택하세요."
+        )
 
     def choose(_event=None):
         if _event is not None:

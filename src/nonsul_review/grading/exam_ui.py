@@ -121,11 +121,18 @@ class ExamWorkspace:
         self.phase.bind("<<NotebookTabChanged>>", lambda _evt: self.check_inputs())
 
     def build_source_workspace(self, sources):
-        """Show all three inputs and the active editor together, including on a fresh exam."""
+        """Start a whole-paper job or switch to the persistent manual source editors."""
+        sources.columnconfigure(0, weight=1)
+        sources.rowconfigure(0, weight=1)
+        self.source_home = ttk.Frame(sources, padding=(5, 4))
+        self.source_editor = ttk.Frame(sources)
+        self.source_home.grid(row=0, column=0, sticky="nsew")
+        self.build_source_home()
+        sources = self.source_editor
         title = ttk.Frame(sources)
         title.pack(fill="x", pady=(2, 8))
-        self.button(title, "시험 자동채점", self.auto_class, primary=True)
-        choices = ttk.Menubutton(title, text="다른 시작 방법")
+        ttk.Label(title, text="시험 자료 편집", style="Summary.TLabel").pack(side="left")
+        choices = ttk.Menubutton(title, text="다른 작업")
         choices.pack(side="right")
         menu = tk.Menu(choices, tearoff=False)
         choices.configure(menu=menu)
@@ -136,9 +143,7 @@ class ExamWorkspace:
             ("새 시험 시작", self.new_exam),
         ):
             menu.add_command(label=label, command=lambda f=callback: self.guarded(f))
-        ttk.Label(title, text="시험지와 반 전체 답안으로 시작", style="Hint.TLabel").pack(
-            side="left", padx=7
-        )
+        self.button(title, "시작 화면", self.show_source_home, side="right")
 
         cards = ttk.Frame(sources)
         cards.pack(fill="x", pady=(0, 9))
@@ -242,9 +247,93 @@ class ExamWorkspace:
             text.pack(fill="both", expand=True)
             self.sources[key] = text
             text.bind("<<Modified>>", lambda _event, k=key: self.source_changed(k))
-        self.show_source("paper")
+        self.show_source("paper", open_editor=False)
         self.refresh_source_counts()
         self.root.bind("<Configure>", self.fit_source_tools, add="+")
+
+    def build_source_home(self):
+        from tkinter import font
+
+        from .desk_layout import ACCENT, INK, LINE, MUTED
+
+        style = ttk.Style(self.root)
+        family = font.nametofont("TkDefaultFont", root=self.root).actual("family")
+        style.configure("ExamHero.TFrame", background="#e6eee5")
+        style.configure(
+            "ExamHero.Title.TLabel", background="#e6eee5", foreground=INK, font=(family, 20, "bold")
+        )
+        style.configure("ExamHero.Body.TLabel", background="#e6eee5", foreground="#385340")
+        style.configure(
+            "ExamStart.TButton",
+            anchor="w",
+            padding=(12, 6),
+            background="white",
+            bordercolor=LINE,
+            foreground=ACCENT,
+        )
+        style.configure("ExamStart.Hint.TLabel", foreground=MUTED)
+        hero = ttk.Frame(self.source_home, style="ExamHero.TFrame", padding=(22, 13))
+        hero.pack(fill="x")
+        ttk.Label(hero, text="반 전체 시험 채점", style="ExamHero.Title.TLabel").pack(anchor="w")
+        ttk.Label(
+            hero,
+            text="시험지와 반 전체 답안을 올려 학생별 점수와 검토할 항목을 확인하세요.",
+            style="ExamHero.Body.TLabel",
+            wraplength=490,
+            justify="left",
+        ).pack(anchor="w", pady=(1, 9))
+        self.home_start = self.button(hero, "시험 자동채점", self.auto_class, primary=True)
+        self.home_start.pack_configure(side="top", anchor="w", padx=0)
+
+        choices = ttk.Frame(self.source_home)
+        choices.pack(fill="x", pady=(9, 0))
+        for col in range(2):
+            choices.columnconfigure(col, weight=1, uniform="start")
+        actions = (
+            (
+                "시험 자료 직접 편집",
+                "문제와 답안을 입력하거나 파일별로 추가",
+                "answer",
+                self.edit_sources,
+            ),
+            ("저장한 결과 열기", "저장한 JSON에서 검수 이어하기", "review", self.open_result),
+            (
+                "문제지 없이 배점표로 시작",
+                "배점표와 답안 합본으로 문항 배정",
+                "rubric",
+                self.quick_class,
+            ),
+            ("오프라인 시험지 예제", "예시 답안의 점수와 근거 확인", "exam", self.load_demo),
+        )
+        for i, (label, detail, icon, callback) in enumerate(actions):
+            row, col = divmod(i, 2)
+            cell = ttk.Frame(choices)
+            cell.grid(
+                row=row,
+                column=col,
+                sticky="ew",
+                padx=(0 if not col else 6, 6 if not col else 0),
+                pady=3,
+            )
+            button = self.button(cell, label, callback)
+            button.configure(
+                style="ExamStart.TButton", image=self.desk.layout.icons[icon], compound="left"
+            )
+            button.pack_configure(side="top", fill="x", padx=0)
+            ttk.Label(cell, text=detail, style="ExamStart.Hint.TLabel").pack(
+                anchor="w", padx=3, pady=(1, 2)
+            )
+
+    def show_source_home(self):
+        self.source_editor.grid_remove()
+        self.source_home.grid()
+        self.home_start.focus_set()
+
+    def edit_sources(self, *, focus=True):
+        self.source_home.grid_remove()
+        self.source_editor.grid(row=0, column=0, sticky="nsew")
+        if focus:
+            self.sources[self.source_kind.get()].focus_set()
 
     def fit_source_tools(self, event):
         # The toplevel also receives descendant events through their bindtags.
@@ -272,7 +361,9 @@ class ExamWorkspace:
             "teacher": "고정 배점표나 해설을 입력하세요. 비워 두면 문항별 채점 기준을 생성합니다.",
         }[key]
 
-    def show_source(self, key):
+    def show_source(self, key, *, open_editor=True):
+        if open_editor:
+            self.edit_sources(focus=False)
         self.source_kind.set(key)
         for kind, page in self.source_pages.items():
             if kind == key:
@@ -332,6 +423,8 @@ class ExamWorkspace:
         widget = self.sources[key]
         if widget.edit_modified():
             widget.edit_modified(False)
+            if self.source_home.winfo_manager() and widget.get("1.0", "end-1c").strip():
+                self.edit_sources(focus=False)
             self.refresh_source_counts()
 
     def refresh_source_counts(self):
@@ -391,6 +484,7 @@ class ExamWorkspace:
         self.check_info.set("시험 자료를 올린 뒤 문항을 나누세요.")
         self.show_source("paper")
         self.phase.select(0)
+        self.show_source_home()
         self.desk.status.set("새 시험을 시작했습니다.")
 
     def check_inputs(self):

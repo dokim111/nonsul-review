@@ -91,10 +91,10 @@ class PageReview:
             ttk.Button(tools, text=label, command=fn).pack(side="left", padx=2)
         cloud = ttk.Frame(shell)
         cloud.pack(fill="x", pady=8)
-        ttk.Button(cloud, text="구독으로 전사", command=self.subscription_ocr).pack(
-            side="left", padx=(0, 8)
-        )
-        ttk.Label(cloud, text="전사할 API").pack(side="left")
+        ttk.Button(
+            cloud, text="구독으로 전사", style="Primary.TButton", command=self.subscription_ocr
+        ).pack(side="left", padx=(0, 8))
+        ttk.Label(cloud, text="개발자 API").pack(side="left")
         ttk.Combobox(
             cloud, width=10, textvariable=self.provider, state="readonly", values=tuple(GEN)
         ).pack(side="left", padx=(3, 6))

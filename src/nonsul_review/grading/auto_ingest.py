@@ -11,6 +11,7 @@ from .auto_roster import LABEL as OWNER_LABEL
 from .auto_roster import PAGE as OWNER_PAGE
 from .common import digest, num
 from .exam import APPENDIX, POINTS, TABLE_HEADER, _marker, _table_maximum, build_rubric
+from .exam_answer_markers import match_answer_headings
 from .exam_input import TEXT_EXTENSIONS, _page_bytes, _unreadable, read_exam_file
 from .exam_roster import LABEL
 
@@ -606,6 +607,9 @@ def ingest(
     provider="openai",
     model=None,
     generate_fn=None,
+    answer_ocr_provider=None,
+    answer_ocr_model=None,
+    answer_ocr_generate=None,
     cache=None,
     pages_per_student=None,
     roster=None,
@@ -647,6 +651,16 @@ def ingest(
         lambda: _stopped(cancelled),
         on_checkpoint or (lambda: None),
     )
+    answer_options = options
+    if answer_ocr_provider is not None:
+        if answer_ocr_generate is None:
+            raise ValueError("학생 답안 전사에 사용할 모델을 먼저 연결하세요.")
+        answer_options = (
+            answer_ocr_provider,
+            answer_ocr_model or getattr(answer_ocr_generate, "model", None) or answer_ocr_provider,
+            answer_ocr_generate,
+            *options[3:],
+        )
     for role in ROLES:
         doc = docs.get(role)
         if not doc or doc.get("error") or not doc.get("pages"):
@@ -655,7 +669,7 @@ def ingest(
                     _issue(role, (doc or {}).get("error") or "읽을 수 있는 파일이 없습니다.")
                 )
             continue
-        _recognize(role, doc, paths[role], options, issues)
+        _recognize(role, doc, paths[role], answer_options if role == "answer" else options, issues)
     questions, paper, context, teacher, policy, appendix = _paper_and_guide(
         docs, default_maximum, issues
     )
@@ -670,7 +684,16 @@ def ingest(
         source = _group_doc(answer_doc, numbers)
         local_issues = []
         answer_lines, answer_appendix = _document_scope(source, "answer")
-        sections, prefix = _sections(answer_lines, "answer", local_issues, allowed=ids)
+        parsed_lines, mapping = match_answer_headings(
+            answer_lines, questions, lambda line: _heading(line, plain=False)
+        )
+        if mapping and mapping["status"] == "review":
+            local_issues.append(
+                _issue(
+                    "answer", mapping["reason"], mapping["labels"][0]["page"], across_questions=True
+                )
+            )
+        sections, prefix = _sections(parsed_lines, "answer", local_issues, allowed=ids)
         if _context(prefix):
             if len(ids) == 1 and not sections:
                 qid = next(iter(ids))
@@ -703,6 +726,8 @@ def ingest(
             "policy": policy,
             "completion_hold_reasons": assignment["completion_holds"].get(name, []),
         }
+        if mapping:
+            exam["answer_heading_review"] = mapping
         for q in questions:
             answer = sections.get(q["id"], {})
             raw = "\n".join(answer.get("lines", [])).strip()
@@ -739,7 +764,9 @@ def ingest(
         known_q = item.get("question")
         # Trust a manually or locally reviewed heading for attribution. Uncertain OCR or a
         # page starting with a continuation may affect more than the first visible question.
-        if known_q in ids:
+        if item.get("across_questions"):
+            targets = ids
+        elif known_q in ids:
             targets = {known_q}
         elif (
             page

@@ -17,7 +17,7 @@ def anthropic_reply(block, payloads):
     return send
 
 
-def test_escaped_latex_and_forced_anthropic_tool():
+def test_escaped_latex_and_supported_anthropic_tool():
     sent = []
     text = r"$\times\frac{1}{2}$"
     obj, _ = generate(
@@ -29,7 +29,35 @@ def test_escaped_latex_and_forced_anthropic_tool():
         ),
     )
     assert obj["math"] == text
-    assert sent[0]["tool_choice"]["name"] == "submit_result"
+    assert sent[0]["tool_choice"] == {"type": "auto"}
+
+
+@pytest.mark.parametrize("provider", ["anthropic", "openai"])
+def test_page_requests_use_closed_structured_output_without_forced_tool(provider):
+    sent = []
+    page = {"page": 1, "document_role": "answer", "request_id": "demo"}
+    sample = {"text": "x=4", "written_final_value": "4", "request_id": "demo"}
+
+    def capture(_provider, _route, payload):
+        sent.append(payload)
+        reply = json.dumps(sample)
+        if provider == "anthropic":
+            return {"content": [{"type": "text", "text": reply}]}, 0.1
+        return {"output": [{"content": [{"type": "output_text", "text": reply}]}]}, 0.2
+
+    obj, _ = generate(
+        provider, "transcribe", page, image=("image/png", b"example"), transport=capture
+    )
+    payload = sent[0]
+    fmt = (
+        payload["output_config"]["format"] if provider == "anthropic" else payload["text"]["format"]
+    )
+    assert fmt["type"] == "json_schema"
+    assert fmt["schema"]["additionalProperties"] is False
+    assert fmt["schema"]["properties"]["roster"]["additionalProperties"] is False
+    assert "written_final_value" in fmt["schema"]["required"]
+    assert "tool_choice" not in payload
+    assert obj == sample
 
 
 @pytest.mark.parametrize("bad", [r'{"s":"\times"}', r'{"s":"\frac{x}{y}"}', r'{"s":"a\neq b"}'])

@@ -26,7 +26,10 @@ def click(parent, text):
     ).invoke()
 
 
-def test_plan_scan_preserves_success_on_retry_and_requires_blank_review(monkeypatch, tmp_path):
+@pytest.mark.parametrize("provider", ["claude-plan", "chatgpt-plan"])
+def test_plan_scan_preserves_success_on_retry_and_requires_blank_review(
+    monkeypatch, tmp_path, provider
+):
     import pypdfium2 as pdfium
 
     try:
@@ -47,10 +50,13 @@ def test_plan_scan_preserves_success_on_retry_and_requires_blank_review(monkeypa
         desk = app.GradingDesk(root)
         desk.keys.clear()
         review = source_ui.PageReview(desk, [path], [doc], lambda _: None)
+        assert desk.scan_generation.provider() == "claude-plan"
+        if provider == "chatgpt-plan":
+            desk.scan_generation.choice.set("ChatGPT · GPT-6.2 Sol 권장")
         calls = []
 
-        def generate(provider, instruction, request, *, image):
-            assert provider == "chatgpt-plan"
+        def generate(code, instruction, request, *, image):
+            assert code == provider
             assert image[0] == "image/png" and image[1].startswith(b"\x89PNG")
             [n] = request["file_pages"]
             calls.append(n)
@@ -62,13 +68,23 @@ def test_plan_scan_preserves_success_on_retry_and_requires_blank_review(monkeypa
                 "pages": [{"page": n, "blank": not text, "text": text}],
             }, {"requested_model": "selected", "response_model": "stub"}
 
-        monkeypatch.setattr(auth_ui, "with_chatgpt_plan", lambda desk, win, cb: cb(generate))
+        from types import SimpleNamespace
+
+        from nonsul_review.grading import plan_connections_ui
+
+        generate.model = "selected"
+        generate.session = SimpleNamespace(close=lambda: None)
+        monkeypatch.setattr(plan_connections_ui, "connected_plan", lambda desk, code: generate)
+        monkeypatch.setattr(
+            plan_connections_ui, "show_claude_handoff", lambda *args: tk.Toplevel(review.window)
+        )
+
         monkeypatch.setattr(scan_ui.messagebox, "askokcancel", lambda *a, **kw: True)
         monkeypatch.setattr(scan_ui.messagebox, "askyesno", lambda *a, **kw: True)
         monkeypatch.setattr(desk, "accounts", lambda *a: pytest.fail("requested a developer key"))
         for expected in ([2, 3], [2, 3, 3, 4]):
             click(review.window, "구독으로 전사")
-            click(review.window, "ChatGPT 구독으로 자동 전사")
+            click(review.window, "선택한 구독으로 전사")
             limit = time.monotonic() + 5
             while desk.busy and time.monotonic() < limit:
                 root.update()

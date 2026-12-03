@@ -298,3 +298,53 @@ def test_open_invalid_or_cancelled_workspace_preserves_in_progress_state(
             work.open_result()
     assert work.results is original_results
     assert work.edits[work.active]["Q1"]["R1"]["reason"] == "검토 중"
+
+
+def test_fresh_home_manual_paste_demo_and_new_exam(window, monkeypatch):
+    work, root = window.exam, window.root
+    root.deiconify()
+    root.geometry("660x540")
+    root.update()
+    home = work.source_home
+
+    def controls(parent):
+        for child in parent.winfo_children():
+            if child.winfo_class() == "TButton":
+                yield child
+            yield from controls(child)
+
+    actions = {btn.cget("text"): btn for btn in controls(home) if btn.winfo_ismapped()}
+    assert set(actions) == {
+        "시험 자동채점",
+        "시험 자료 직접 편집",
+        "저장한 결과 열기",
+        "문제지 없이 배점표로 시작",
+        "오프라인 시험지 예제",
+    }
+    assert not work.sources["paper"].winfo_ismapped()
+    for btn in actions.values():
+        assert btn.winfo_rooty() + btn.winfo_height() <= root.winfo_rooty() + root.winfo_height()
+
+    actions["시험 자료 직접 편집"].invoke()
+    root.update()
+    paper = work.sources["paper"]
+    assert paper.winfo_ismapped() and not home.winfo_ismapped()
+    root.clipboard_clear()
+    root.clipboard_append("문제 1 (2점)\n시험 자료")
+    paper.event_generate("<<Paste>>")
+    root.update()
+    assert "시험 자료" in paper.get("1.0", "end-1c")
+
+    work.show_source_home()
+    actions["시험 자료 직접 편집"].invoke()
+    assert "시험 자료" in paper.get("1.0", "end-1c")
+    monkeypatch.setattr(exam_ui.messagebox, "askyesno", lambda *a, **kw: True)
+    work.new_exam()
+    root.update()
+    assert home.winfo_ismapped()
+    actions["오프라인 시험지 예제"].invoke()
+    root.update()
+    assert work.results and work.phase.index(work.phase.select()) == 2
+    work.phase.select(0)
+    root.update()
+    assert work.sources["paper"].winfo_ismapped()

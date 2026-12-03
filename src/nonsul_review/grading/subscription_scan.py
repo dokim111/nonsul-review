@@ -1,4 +1,4 @@
-"""Transcribe a selected source with a ChatGPT plan or a user-operated subscription chat."""
+"""Transcribe selected source pages using the chosen plan or a user-operated chat."""
 
 import hashlib
 import io
@@ -173,46 +173,52 @@ def open_scan_subscription(review):
             )
             page.pop("blocks", None)
 
+    routes = review.desk.scan_generation
+
     def automatic():
-        from .chatgpt_plan_ui import with_chatgpt_plan
+        if not win.winfo_exists():
+            return
 
-        def ready(generate):
-            if not messagebox.askokcancel(
-                "ChatGPT 구독으로 전사",
-                f"선택한 원본 {len(numbers)}쪽의 이미지를 ChatGPT 계정으로 보냅니다. 한 쪽당 한 번 요청합니다. 진행할까요?",
+        def confirm(provider, model):
+            return messagebox.askokcancel(
+                "개인 구독으로 전사",
+                f"{doc['name']} · 원본 {', '.join(map(str, numbers))}쪽\n"
+                f"{routes.choice.get()} / {model}로 이미지 {len(numbers)}장을 보냅니다. 진행할까요?",
                 parent=win,
-            ):
+            )
+
+        def process(provider, generate):
+            collected = []
+            for n in numbers:
+                sub = scan_request(doc, [n])
+                try:
+                    raster, _ = _page_bytes(path, doc, n, preview=False)
+                    res, meta = generate(provider, INSTRUCTION, sub, image=("image/png", raster))
+                    collected.append((verified_pages(sub, res), meta))
+                except (OSError, ValueError, RuntimeError) as error:
+                    return provider, collected, f"{n}쪽 중단 · {error}"
+            return provider, collected, ""
+
+        def done(out):
+            provider, collected, error = out
+            if not win.winfo_exists():
                 return
+            for texts, meta in collected:
+                apply(texts, "subscription_transcription", provider, meta)
+            review._draw(indices[0])
+            review.notice.set(
+                f"구독 전사 {len(collected)}/{len(numbers)}쪽. 원본을 확인하세요. {error}"
+            )
+            win.destroy()
 
-            def process():
-                collected = []
-                for n in numbers:
-                    sub = scan_request(doc, [n])
-                    try:
-                        raster, _ = _page_bytes(path, doc, n, preview=False)
-                        res, meta = generate(
-                            "chatgpt-plan", INSTRUCTION, sub, image=("image/png", raster)
-                        )
-                        collected.append((verified_pages(sub, res), meta))
-                    except (OSError, ValueError, RuntimeError) as error:
-                        return collected, f"{n}쪽 중단 · {error}"
-                return collected, ""
-
-            def done(out):
-                collected, error = out
-                if not win.winfo_exists():
-                    return
-                for texts, meta in collected:
-                    apply(texts, "subscription_transcription", "chatgpt-plan", meta)
-                review._draw(indices[0])
-                review.notice.set(
-                    f"구독 전사 {len(collected)}/{len(numbers)}쪽. 원본을 확인하세요. {error}"
-                )
-                win.destroy()
-
-            review.desk.start("ChatGPT 구독 전사", None, process, done)
-
-        with_chatgpt_plan(review.desk, win, ready)
+        routes.run(
+            "원본 쪽 전사",
+            process,
+            done,
+            valid=lambda: win.winfo_exists() and review.window.winfo_exists(),
+            parent=win,
+            confirm=confirm,
+        )
 
     def share():
         folder = filedialog.askdirectory(parent=win, title="구독 대화에 첨부할 자료 저장")
@@ -244,9 +250,13 @@ def open_scan_subscription(review):
         review.notice.set(f"{chat.get()}에서 가져온 전사 {len(texts)}쪽을 원본과 확인하세요.")
         win.destroy()
 
+    controls = ttk.Frame(box)
+    controls.pack(fill="x", pady=(3, 8))
+    routes.chooser(controls, plans_only=True)
     ttk.Button(
-        box, text="ChatGPT 구독으로 자동 전사", style="Primary.TButton", command=automatic
-    ).pack(fill="x")
+        controls, text="선택한 구독으로 전사", style="Primary.TButton", command=automatic
+    ).pack(side="right", padx=2)
+    ttk.Separator(box).pack(fill="x", pady=2)
     line = ttk.Frame(box)
     line.pack(fill="x", pady=8)
     ttk.Combobox(line, width=9, state="readonly", values=tuple(CHATS), textvariable=chat).pack(

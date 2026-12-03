@@ -155,6 +155,9 @@ def run_auto_exam(
     provider="openai",
     gen_model=None,
     generate_fn=generate,
+    answer_ocr_provider=None,
+    answer_ocr_model=None,
+    answer_ocr_generate=None,
     feedback_provider=None,
     feedback_model=None,
     feedback_generate=None,
@@ -204,6 +207,20 @@ def run_auto_exam(
         if _file_hash(roster_path) != files["roster"]:
             raise ValueError("읽는 동안 학생 명단이 변경되었습니다. 다시 실행하세요.")
     gen_model = gen_model or getattr(generate_fn, "model", None) or GEN.get(provider)
+    if answer_ocr_provider:
+        if answer_ocr_provider not in (*PLAN_SERVICES, *GEN):
+            raise ValueError("학생 답안 전사에 사용할 경로를 확인하세요.")
+        if answer_ocr_generate is None:
+            answer_ocr_generate = generate_fn if provider == answer_ocr_provider else generate
+        if answer_ocr_provider in PLAN_SERVICES and answer_ocr_generate is generate:
+            raise ValueError("학생 답안 전사에 사용할 구독을 연결하세요.")
+        answer_ocr_model = (
+            answer_ocr_model
+            or getattr(answer_ocr_generate, "model", None)
+            or GEN.get(answer_ocr_provider)
+        )
+        if not answer_ocr_model:
+            raise ValueError("학생 답안 전사에 사용할 모델을 선택하세요.")
     if judge == "plan":
         if not gen_model or model not in (None, gen_model):
             raise ValueError("등급을 제안할 구독 모델을 다시 확인하세요.")
@@ -224,6 +241,8 @@ def run_auto_exam(
         default_maximum=default_maximum,
         policy=policy,
     )
+    if answer_ocr_provider and (answer_ocr_provider, answer_ocr_model) != (provider, gen_model):
+        settings.update(answer_ocr_provider=answer_ocr_provider, answer_ocr_model=answer_ocr_model)
     grading_settings = {
         k: v for k, v in settings.items() if k not in {"feedback", "feedback_model"}
     }
@@ -248,6 +267,11 @@ def run_auto_exam(
         work_cache = _read(root / "grading-cache.json", {})
         persisted_before = sum(len(v) for v in work_cache.values() if isinstance(v, dict))
         rubric_call = calls.generator("전사·기준", gen_model, generate_fn)
+        answer_call = (
+            calls.generator("학생 답안 전사", answer_ocr_model, answer_ocr_generate)
+            if answer_ocr_provider
+            else None
+        )
         feedback_call = calls.generator("피드백", feedback_model, feedback_generate)
 
         def judge_call(p, m, s, q):
@@ -262,6 +286,9 @@ def run_auto_exam(
             provider=provider,
             model=gen_model,
             generate_fn=rubric_call,
+            answer_ocr_provider=answer_ocr_provider,
+            answer_ocr_model=answer_ocr_model,
+            answer_ocr_generate=answer_call,
             pages_per_student=pages_per_student,
             roster=student_list,
             default_maximum=default_maximum,

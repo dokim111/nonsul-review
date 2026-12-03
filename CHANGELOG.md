@@ -1,5 +1,12 @@
 # Changelog
 
+## Desktop v0.1.5
+
+- Open a whole-class grading run from the exam home. The same screen opens the offline example, source editor, saved results and marking-guide intake.
+- Default generative work to a personal Claude Desktop session and suggest Opus 5.5. The instructor selects the model in Claude Desktop. The app records the requested model and marks the actual response model as unknown when the host does not supply it.
+- Select a separate route for answer transcription and optional feedback. For example, choose GPT-6.2 Sol from a connected ChatGPT account for handwritten answer images while keeping Claude for the exam, rubric and feedback. Text-only answers are read locally. Jev and Gemini Decisions remain the recommended scoring APIs.
+- Review each question’s scoring input alongside the original transcription and page numbers. The parser uses exam order and distinct evidence from each question to resolve supported handwritten markers and flags ambiguous mappings for instructor review.
+
 ## Desktop v0.1.4
 
 - Correct fixed-page assignment when a student’s first page shifts after a missing scan. Recheck student PDFs and gradebooks from v0.1.3 for batches with missing pages. Normalize instructor-confirmed student labels, support a class roster and report ambiguous IDs.
