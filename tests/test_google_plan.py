@@ -15,6 +15,9 @@ from nonsul_review.grading.providers import GeneratedFormatError
 FAKE = r"""
 import json, os, sys, time
 from pathlib import Path
+# ACP packets use UTF-8 on every platform, including Windows redirected pipes.
+sys.stdin.reconfigure(encoding="utf-8")
+sys.stdout.reconfigure(encoding="utf-8")
 mode = sys.argv[1]
 def write(obj):
     print(json.dumps({"jsonrpc":"2.0", **obj}), flush=True)
