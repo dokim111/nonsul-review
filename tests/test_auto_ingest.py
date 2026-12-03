@@ -141,3 +141,71 @@ def test_orphan_answer_text_is_not_silently_dropped(tmp_path):
     paths = files(tmp_path, "Q1 (3점)\n제시하라.", "이름: A\n앞의 별도 풀이\nQ1\n수를 계산함")
     r = ingest(*paths)
     assert r["holds"]["A"]["Q1"]
+
+
+def test_two_answer_headings_on_one_sheet_preserve_both_items(tmp_path):
+    paths = files(
+        tmp_path,
+        "문제 1 (2점)\n첫 풀이를 적으시오.\n문제 2 (3점)\n다음 풀이를 적으시오.",
+        "성명: 김강사\n답안지 1/1\n답안 1\n정답 A\n답안 2\n정답 B",
+    )
+    result = ingest(*paths)
+    assert result["page_groups"] == {"김강사": [1]}
+    assert not result["unresolved"] and not result["holds"]["김강사"]
+    assert [(q["id"], q["answer"]) for q in result["exams"]["김강사"]["questions"]] == [
+        ("Q1", "정답 A"),
+        ("Q2", "정답 B"),
+    ]
+
+
+@pytest.mark.parametrize("marker", ["## 부록", "[부록 A]", "추가 연습문제"])
+def test_appendix_excluded_from_grade_and_total_but_kept_in_sources(tmp_path, marker):
+    paths = files(
+        tmp_path,
+        f"시험 총점 5점\n1. (5점)\n부록을 참조하여 설명하시오.\n{marker}\n문제 2 (10점)\n예제.\f문제 3 (10점)\n연습.\n총점 20점",
+        f"이름: A\n답안 1\n본문 답안\n{marker}\n답안 2\n추가 풀이",
+        f"문제 1\n서술 기준\n{marker}\n문제 2\n연습 기준",
+    )
+    result = ingest(*paths)
+    exam = result["exams"]["A"]
+    assert not result["unresolved"] and not result["holds"]["A"]
+    assert [(q["id"], q["maximum"], q["answer"]) for q in exam["questions"]] == [
+        ("Q1", 5, "본문 답안")
+    ]
+    assert "부록을 참조하여" in exam["questions"][0]["problem"]
+    assert "문제 3 (10점)" in exam["excluded"]["paper"]
+    assert "연습 기준" in exam["excluded"]["teacher"]
+    assert "추가 풀이" in exam["excluded"]["answer"]
+    assert "총점 20점" in result["documents"]["paper"]["pages"][1]["text"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "극댓값을 구하고 그 이유를 서술하시오. (30점)",
+        "극댓값을 구하시오.\n[30점]",
+        "극댓값을 구하시오.\n배점: 30점",
+    ],
+)
+def test_printed_mark_after_question_body_takes_priority_over_app_default(tmp_path, body):
+    output = ingest(
+        *files(tmp_path, "논제 1\n" + body, "이름: A\n답안 1\n극댓값은 2"), default_maximum=10
+    )
+    assert [(q["maximum"], q["maximum_source"]) for q in output["questions"]] == [(30, "paper")]
+    assert not output["holds"]["A"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "(1) 값을 구하라. (3점)\n(2) 도함수를 계산하라. [5점]",
+        "문제 1-1\n값을 구하라. (3점)",
+        "풀이를 설명하라. (3점)\n검산하라. [5점]",
+    ],
+)
+def test_ambiguous_subpart_marks_do_not_become_app_default_or_whole_maximum(tmp_path, body):
+    output = ingest(
+        *files(tmp_path, "논제 1\n" + body, "이름: A\n답안 1\n풀이"), default_maximum=10
+    )
+    assert output["questions"][0]["maximum"] is None
+    assert output["holds"]["A"]["Q1"]

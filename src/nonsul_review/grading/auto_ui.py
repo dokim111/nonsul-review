@@ -15,6 +15,12 @@ from .exam_input import TEXT_EXTENSIONS, preview_png
 from .providers import GEN, KEY, generate
 
 PLAN = "ChatGPT 개인 구독"
+POLICIES = (
+    "자동 (추가 지침 없음)",
+    "자신감 증진을 위해 타당한 풀이 과정에 부분점수를 주세요.",
+    "상위권 변별을 위해 핵심 논증과 조건을 엄밀히 확인하세요.",
+    "직접 입력",
+)
 ROUTES = {
     PLAN: "chatgpt-plan",
     "Claude Opus 5.5 · API": "anthropic",
@@ -86,6 +92,7 @@ class AutoExamDialog:
         )
         self.pages = tk.StringVar(win)
         self.default_maximum = tk.StringVar(win, "10")
+        self.policy = tk.StringVar(win, POLICIES[0])
         self.feedback = tk.BooleanVar(win, False)
         self.feedback_route = tk.StringVar(win, "전사·기준과 동일")
         self.files = {k: tk.StringVar(win) for k in TITLES}
@@ -174,9 +181,16 @@ class AutoExamDialog:
         ttk.Button(f, text="API 키 등록", command=lambda: self.desk.accounts()).grid(
             row=5, column=2
         )
-        ttk.Label(f, textvariable=self.details, wraplength=335, style="Hint.TLabel").grid(
-            row=8, column=0, columnspan=2, sticky="w", pady=3
-        )
+        ttk.Label(f, text="채점 지침 · 고정표 우선").grid(row=8, column=0, sticky="w")
+        self.policy_choice = ttk.Combobox(f, textvariable=self.policy, values=POLICIES, width=24)
+        self.policy_choice.grid(row=8, column=1, sticky="ew", padx=4)
+
+        def edit_policy(_event):
+            if self.policy.get() == POLICIES[-1]:
+                self.policy.set("")
+                self.policy_choice.focus_set()
+
+        self.policy_choice.bind("<<ComboboxSelected>>", edit_policy)
         ttk.Button(f, text="구독 채팅 안내", command=self.manual).grid(row=8, column=2)
 
     def build_progress(self):
@@ -240,6 +254,19 @@ class AutoExamDialog:
             + (name("feedback") + " · 채점된 학생·문항별 추가 생성" if enabled else "사용 안 함")
         )
 
+        if not self.running:
+            plan_models = [
+                model or "계정 연결 필요"
+                for role in (("main", "feedback") if enabled else ("main",))
+                for code, model, _ in [self.route(role)]
+                if code == "chatgpt-plan"
+            ]
+            if plan_models:
+                short = " · ".join(dict.fromkeys(plan_models))
+                self.status.set("구독 모델  " + (short if len(short) < 32 else short[:28] + "…"))
+            else:
+                self.status.set("피드백 · 학생·문항별 추가 생성" if enabled else "")
+
     def connect(self, role):
         from .chatgpt_plan_ui import with_chatgpt_plan
 
@@ -298,6 +325,9 @@ class AutoExamDialog:
             feedback_generate=fc,
             pages_per_student=int(pages) if pages else None,
             default_maximum=points,
+            policy=""
+            if self.policy.get().strip() in (POLICIES[0], POLICIES[-1])
+            else self.policy.get().strip(),
         )
 
     def run(self):
@@ -324,7 +354,7 @@ class AutoExamDialog:
         msg = (
             f"시험지  {paths['paper'].name}\n답안  {paths['answer'].name}\n기준표  "
             f"{paths['guide'].name if paths.get('guide') else '문제에서 생성'}\n판단 API  {opts['model']}\n"
-            f"{self.details.get()}\n저장 위치  {paths['output']}\n\n"
+            f"{self.details.get()}\n채점 지침  {opts['policy'] or '추가 지침 없음'} (고정 배점표 우선)\n저장 위치  {paths['output']}\n\n"
             "예상 기본 판정은 학생 수 × 응답한 문항 수입니다. 피드백을 켜면 대상 학생·문항마다 생성 요청이 추가됩니다. 읽기 어려운 쪽과 새 기준표는 별도 생성 대상입니다. 위 서비스로 원본 쪽과 답안·문제를 보내 시작할까요?"
         )
         if not messagebox.askokcancel("시험 자동채점 실행", msg, parent=self.window):
@@ -441,6 +471,11 @@ class AutoExamDialog:
             + "\n"
             + str(result.get("run_dir", ""))
         )
+        if result.get("workspace_path"):
+            self.outputs.set(
+                "이번 회차는 채점 초안입니다. 강사 확정본은 별도 이름으로 저장하세요.\n"
+                + self.outputs.get()
+            )
         self.go.configure(text="현재 설정으로 다시 실행")
 
     def reveal(self, key):

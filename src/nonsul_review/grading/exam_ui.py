@@ -986,6 +986,8 @@ class ExamWorkspace:
             text = row["problem"] + "\n\n학생 답안\n" + (row["answer"] or "배정된 답안 없음")
             if row.get("error"):
                 text += "\n\n요청 오류 · " + row["error"]
+            if row.get("policy_notice"):
+                text += "\n\n채점 지침 · " + str(row["policy_notice"])
             if item:
                 details = [
                     "판정 근거 · "

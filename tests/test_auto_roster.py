@@ -126,3 +126,13 @@ def test_unmarked_first_sheet_is_not_claimed_by_a_later_named_back_without_a_fro
 def test_same_name_without_id_on_separated_sheets_is_not_silently_merged():
     g, held, _ = assign(page(1, "성 명: 가람"), page(2, "성명: 마루"), page(3, "이 름: 가람"))
     assert g == {"마루": [2]} and held == [1, 3]
+
+
+@pytest.mark.parametrize("printed", ["답안지 1", "답안 1/2", "답안 1쪽"])
+def test_numbered_answer_headings_are_distinct_from_a_printed_sheet_number(printed):
+    from nonsul_review.grading.auto_roster import PAGE
+
+    text = "성명: 김강사\n답안 1\n정답 A\n답안 2\n정답 B"
+    assert PAGE.fullmatch(printed)
+    assert not PAGE.fullmatch("답안 1") and not PAGE.fullmatch("답안 2")
+    assert assign(page(1, printed + "\n" + text)) == ({"김강사": [1]}, [], [])

@@ -10,7 +10,7 @@ from pathlib import Path
 from .auto_roster import LABEL as OWNER_LABEL
 from .auto_roster import PAGE as OWNER_PAGE
 from .common import digest, num
-from .exam import POINTS, TABLE_HEADER, _marker, _table_maximum, build_rubric
+from .exam import APPENDIX, POINTS, TABLE_HEADER, _marker, _table_maximum, build_rubric
 from .exam_input import TEXT_EXTENSIONS, _page_bytes, _unreadable, read_exam_file
 from .exam_roster import LABEL
 
@@ -46,6 +46,12 @@ SHEET_LABEL = re.compile(
 BARE_MAX = re.compile(
     r"^\s*(?:[\[(【]\s*(?:배점\s*[:：]?\s*)?|(?:만점|배점)\s*[:：]?\s*)(\d+(?:\.\d+)?)\s*점\s*[\])】]?\s*$"
 )
+
+PRINTED_MARK = re.compile(
+    r"(?:[（(\[【]\s*(?:(?:총|만점|배점)\s*[:：]?\s*)?|(?:문항\s*)?(?:만점|배점)\s*[:：]\s*)"
+    r"(\d+(?:\.\d+)?)\s*점(?:\s*[）)\]】])?"
+)
+SUBITEM_LINE = re.compile(r"^\s*(?:[(（][\d가-하]+[)）]|[①-⑳]|\d+[)）]|[가-하][.)])")
 
 
 def inspect_files(paper_path, answer_path, guide_path=None):
@@ -289,70 +295,118 @@ def _sheet_header(line):
     )
 
 
-def _sections(doc, role, issues, *, allowed=None):
-    rows, context, active = {}, [], None
-    # When explicit Q labels exist, plain numbered lines can be steps of a proof.
-    explicit = any(
-        _marker(line)
-        for p in doc["pages"]
-        if p["status"] == "ready"
-        for line in p["text"].splitlines()
-    )
-    for page in doc["pages"]:
+def _document_scope(doc, role):
+    """Keep the original page coordinates and stop at a standalone post-question appendix."""
+    content, appendix = [], []
+    seen_question = False
+    for page in (doc or {}).get("pages", []):
         if page["status"] != "ready":
             continue
-        n = page["number"]
         for line in page["text"].splitlines():
+            record = (page["number"], line)
+            if appendix or (
+                seen_question and APPENDIX.fullmatch(unicodedata.normalize("NFKC", line).strip())
+            ):
+                appendix.append(record)
+                continue
             if role == "answer" and _sheet_header(line):
                 continue
-            if role == "paper" and SHARED.match(line):
+            content.append(record)
+            seen_question = seen_question or _heading(line, plain=True) is not None
+    return content, _context(appendix)
+
+
+def _resolve_printed_marks(row, body, issues):
+    """A single unscoped trailing mark can be the question maximum. Never sum subparts."""
+    candidates = []
+    has_subpart = False
+    for page, line in body:
+        normalized = unicodedata.normalize("NFKC", line).strip()
+        marker = _marker(normalized, plain=True)
+        has_subpart |= bool((marker and marker[1]) or SUBITEM_LINE.match(line))
+        for mark in PRINTED_MARK.finditer(normalized):
+            at_end = not normalized[mark.end() :].strip(" \t.*")
+            candidates.append((page, float(mark[1]), at_end))
+    if not candidates:
+        return
+    if row["maximum"] is not None and has_subpart:
+        return
+    if len(candidates) == 1 and not has_subpart:
+        _, value, at_end = candidates[0]
+        if at_end and row["maximum"] in (value, None):
+            row["maximum"] = value
+            return
+    row["ambiguous_maximum"] = True
+    issues.append(
+        _issue(
+            "paper",
+            "본문 배점이 문항 전체 배점인지 확인하세요.",
+            candidates[0][0],
+            question=row["id"],
+        )
+    )
+
+
+def _sections(lines, role, issues, *, allowed=None):
+    rows, context, active = {}, [], None
+    paper_bodies = {}
+    # When explicit Q labels exist, plain numbered lines can be steps of a proof.
+    explicit = any(_marker(line) for _, line in lines)
+    for n, line in lines:
+        if role == "paper" and SHARED.match(line):
+            active = None
+        head = _heading(line, plain=not explicit)
+        if head:
+            qid, maximum, rest = head
+            if allowed is not None and qid not in allowed:
+                issues.append(_issue(role, "시험지에 없는 문항 번호입니다.", n, question=qid))
                 active = None
-            head = _heading(line, plain=not explicit)
-            if head:
-                qid, maximum, rest = head
-                if allowed is not None and qid not in allowed:
-                    issues.append(_issue(role, "시험지에 없는 문항 번호입니다.", n, question=qid))
-                    active = None
-                    continue
-                if qid in rows and active != qid:
-                    issues.append(
-                        _issue(
-                            role,
-                            "이미 나온 문항으로 돌아갑니다. 이어지는 답인지 확인하세요.",
-                            n,
-                            question=qid,
-                        )
+                continue
+            if qid in rows and active != qid:
+                issues.append(
+                    _issue(
+                        role,
+                        "이미 나온 문항으로 돌아갑니다. 이어지는 답인지 확인하세요.",
+                        n,
+                        question=qid,
                     )
-                active = qid
-                if qid not in rows:
-                    rows[qid] = {"id": qid, "lines": [], "pages": [], "maximum": maximum}
-                elif maximum and rows[qid]["maximum"] not in (None, maximum):
-                    issues.append(
-                        _issue(role, "같은 문항에 서로 다른 만점이 있습니다.", n, question=qid)
-                    )
-                elif maximum:
-                    rows[qid]["maximum"] = maximum
-                if rest:
-                    rows[qid]["lines"].append(rest)
-            elif active is None:
-                context.append((n, line))
-            else:
-                row = rows[active]
-                standalone = BARE_MAX.fullmatch(line)
-                if (
-                    role in {"paper", "teacher"}
-                    and not any(s.strip() for s in row["lines"])
-                    and standalone
-                ):
-                    mark = float(standalone[1])
-                    if row["maximum"] is not None and row["maximum"] != mark:
-                        issues.append(_issue(role, "배점을 확인하세요.", n, question=active))
-                    else:
-                        row["maximum"] = mark
+                )
+            active = qid
+            if qid not in rows:
+                rows[qid] = {"id": qid, "lines": [], "pages": [], "maximum": maximum}
+            elif maximum and rows[qid]["maximum"] not in (None, maximum):
+                issues.append(
+                    _issue(role, "같은 문항에 서로 다른 만점이 있습니다.", n, question=qid)
+                )
+            elif maximum:
+                rows[qid]["maximum"] = maximum
+            if rest:
+                rows[qid]["lines"].append(rest)
+                if role == "paper" and maximum is None:
+                    paper_bodies.setdefault(qid, []).append((n, rest))
+        elif active is None:
+            context.append((n, line))
+        else:
+            row = rows[active]
+            standalone = BARE_MAX.fullmatch(line)
+            if (
+                role in {"paper", "teacher"}
+                and not any(s.strip() for s in row["lines"])
+                and standalone
+            ):
+                mark = float(standalone[1])
+                if row["maximum"] is not None and row["maximum"] != mark:
+                    issues.append(_issue(role, "배점을 확인하세요.", n, question=active))
                 else:
-                    row["lines"].append(line)
-            if active and line.strip() and n not in rows[active]["pages"]:
-                rows[active]["pages"].append(n)
+                    row["maximum"] = mark
+            else:
+                row["lines"].append(line)
+                if role == "paper":
+                    paper_bodies.setdefault(active, []).append((n, line))
+        if active and line.strip() and n not in rows[active]["pages"]:
+            rows[active]["pages"].append(n)
+    for qid, body in paper_bodies.items():
+        _resolve_printed_marks(rows[qid], body, issues)
     return rows, context
 
 
@@ -395,7 +449,8 @@ def _stopped(cancelled):
 
 def _paper_and_guide(documents, default_maximum, issues):
     paper_doc = documents.get("paper") or {"pages": []}
-    sections, preamble = _sections(paper_doc, "paper", issues)
+    paper_lines, paper_appendix = _document_scope(paper_doc, "paper")
+    sections, preamble = _sections(paper_lines, "paper", issues)
     gids = set(sections)
     if not sections:
         issues.append(
@@ -405,8 +460,8 @@ def _paper_and_guide(documents, default_maximum, issues):
                 paper_doc["pages"][0]["number"] if paper_doc["pages"] else None,
             )
         )
-    guide = documents.get("teacher")
-    grading, guide_intro = _sections(guide, "teacher", issues, allowed=gids) if guide else ({}, [])
+    guide_lines, guide_appendix = _document_scope(documents.get("teacher"), "teacher")
+    grading, guide_intro = _sections(guide_lines, "teacher", issues, allowed=gids)
     intro = _context(guide_intro)
     if intro and len(sections) == 1 and not grading:
         qid = next(iter(sections))
@@ -465,7 +520,7 @@ def _paper_and_guide(documents, default_maximum, issues):
                 )
             elif maximum is None:
                 maximum, source = guide_max, "teacher"
-        if maximum is None and default_maximum is not None:
+        if maximum is None and default_maximum is not None and not row.get("ambiguous_maximum"):
             maximum, source = default_maximum, "normalized"
         if maximum is None or maximum <= 0:
             issues.append(_issue("paper", "문항 만점을 확인하세요.", row["pages"][0], question=qid))
@@ -493,13 +548,7 @@ def _paper_and_guide(documents, default_maximum, issues):
     overall = re.compile(
         r"(?:시험\s*)?(?:총점|총\s*배점|전체\s*(?:만점|배점)|총)\s*[:：]?\s*([0-9]+(?:\.\d+)?)\s*점"
     )
-    totals = [
-        (page["number"], m[1])
-        for page in paper_doc["pages"]
-        if page["status"] == "ready"
-        for line in page["text"].splitlines()
-        if (m := overall.fullmatch(line.strip()))
-    ]
+    totals = [(n, m[1]) for n, line in paper_lines if (m := overall.fullmatch(line.strip()))]
     totals.extend((n, m[1]) for n, line in preamble for m in overall.finditer(line))
     if questions and all(q["maximum"] is not None for q in questions):
         actual = sum(num(q["maximum"]) for q in questions)
@@ -513,6 +562,7 @@ def _paper_and_guide(documents, default_maximum, issues):
         _context(preamble),
         _text(grading, guide_intro) if grading else intro,
         intro,
+        {"paper": paper_appendix, "teacher": guide_appendix},
     )
 
 
@@ -613,7 +663,9 @@ def ingest(
                 )
             continue
         _recognize(role, doc, paths[role], options, issues)
-    questions, paper, context, teacher, policy = _paper_and_guide(docs, default_maximum, issues)
+    questions, paper, context, teacher, policy, appendix = _paper_and_guide(
+        docs, default_maximum, issues
+    )
     ids = {q["id"] for q in questions}
     answer_doc = docs.get("answer") or {"pages": []}
     roster = assign_automatically(answer_doc, pages_per_student)
@@ -624,7 +676,8 @@ def ingest(
     for name, numbers in page_groups.items():
         source = _group_doc(answer_doc, numbers)
         local_issues = []
-        sections, prefix = _sections(source, "answer", local_issues, allowed=ids)
+        answer_lines, answer_appendix = _document_scope(source, "answer")
+        sections, prefix = _sections(answer_lines, "answer", local_issues, allowed=ids)
         if _context(prefix):
             if len(ids) == 1 and not sections:
                 qid = next(iter(ids))
@@ -653,7 +706,7 @@ def ingest(
             "questions": [],
             "warnings": [],
             "unassigned": {"answer": "", "teacher": ""},
-            "excluded": {"paper": "", "answer": "", "teacher": ""},
+            "excluded": {**appendix, "answer": answer_appendix},
             "policy": policy,
         }
         for q in questions:
@@ -725,6 +778,8 @@ def ingest(
         for q in exam["questions"]:
             q["auto_hold_reasons"] = holds[name].get(q["id"], [])
         exam["warnings"] = list(dict.fromkeys(r for rs in holds[name].values() for r in rs))
+        if any(exam["excluded"].values()):
+            exam["warnings"].append("별도 연습문제·부록부터는 시험 합계에서 제외했습니다.")
     return {
         "documents": docs,
         "paper": paper,

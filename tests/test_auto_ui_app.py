@@ -52,10 +52,20 @@ def test_routes_confirm_once_progress_output_and_feedback(desk, tmp_path, monkey
     assert options["gen_model"] == "claude-opus-5-5"
     assert options["feedback_model"] == "gemini-4-neon"
     assert options["default_maximum"] == 10
+    assert options["policy"] == ""
+    dialog.policy_choice.current(1)
+    assert dialog.options()[1]["policy"] == ui.POLICIES[1]
+    dialog.policy_choice.current(2)
+    assert dialog.options()[1]["policy"] == ui.POLICIES[2]
+    dialog.policy_choice.current(3)
+    dialog.policy_choice.event_generate("<<ComboboxSelected>>")
+    assert dialog.policy.get() == ""
+    dialog.policy.set("  사용한 단위를 풀이에서 확인하세요.  ")
     calls = []
 
     def run(paper, answer, guide, out, **kw):
         assert guide is None and paper.is_file() and answer.is_file()
+        assert kw["policy"] == "사용한 단위를 풀이에서 확인하세요."
         assert kw["generate_fn"] is ui.generate
         assert kw["feedback_generate"] is ui.generate
         kw["on_progress"]("모의 읽기")
@@ -87,6 +97,7 @@ def test_routes_confirm_once_progress_output_and_feedback(desk, tmp_path, monkey
     assert "학생 2명" in dialog.stage.get()
     assert "쪽 배정 확인" in dialog.issues.item("0", "values")
     assert "학생·문항별 추가 생성" in confirms[-1]
+    assert "사용한 단위를 풀이에서 확인하세요. (고정 배점표 우선)" in confirms[-1]
 
 
 def test_plan_never_falls_back_to_api_and_optional_maximum(desk, tmp_path):

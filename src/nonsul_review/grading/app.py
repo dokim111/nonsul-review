@@ -608,6 +608,7 @@ def main(argv=None):
             import pypdfium2 as pdfium
             from jwt.algorithms import get_default_algorithms
 
+            from .auto_pipeline import run_auto_exam
             from .exam_input import preview_png, read_exam_file
             from .exam_pdf_export import save_student_pdfs
 
@@ -628,6 +629,26 @@ def main(argv=None):
                 with pdfium.PdfDocument(output / "001_S01.pdf") as student_pdf:
                     if len(student_pdf) != 1:
                         raise RuntimeError("Student PDF export check failed")
+                # Exercise the new bundled workflow without credentials or network calls.
+                desk.exam.auto_class()
+                root.update()
+                paper = Path(folder, "paper.md")
+                answers = Path(folder, "unassigned.md")
+                paper.write_text("문제 1 (5점)\n평균을 설명하시오.", encoding="utf-8")
+                answers.write_text("문제 1\n학생 식별자가 없는 풀이입니다.", encoding="utf-8")
+
+                def offline(*args, **kwargs):
+                    raise RuntimeError("Unexpected external request in the desktop smoke test")
+
+                job = run_auto_exam(
+                    paper, answers, None, folder, generate_fn=offline, decision_fn=offline
+                )
+                if (
+                    job["summary"]["new_requests"]
+                    or not job["issues"]
+                    or not Path(job["rubric_path"]).is_file()
+                ):
+                    raise RuntimeError("Automatic exam intake failed to retain the unassigned page")
         finally:
             root.destroy()
         return 0
