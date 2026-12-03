@@ -1,5 +1,11 @@
 # Changelog
 
+## Desktop v0.1.3
+
+- Added one-run class grading from a whole exam and one combined answer scan. Local processing and selected-account vision propose student groups and question boundaries, preserve the original pages and flag uncertain assignments.
+- Run independent question workers with a bounded concurrency setting. They create a shared rubric per question, score each answer through Jev or Gemini Decisions, and optionally produce evidence-linked draft feedback using the selected generative route.
+- Save class scores, rubrics, feedback drafts and page-specific exceptions. Local corrections and validated results are reused when the same class is resumed. Instructor time savings have not yet been measured.
+
 ## Desktop v0.1.2
 
 - Start a class with a full marking guide and one combined scan, confirm the exam text and item weights, and assign pages in groups. Teaching assistants can split original pages into student PDFs locally.

@@ -4,20 +4,35 @@
 
 ## 앱 내려받기
 
-[Mac·Windows 공개 다운로드](https://github.com/dokim111/nonsul-review/releases/tag/desktop-v0.1.2)에서 컴퓨터에 맞는 ZIP을 받으세요. 압축을 모두 풀면 별도 Python 설치 없이 사용할 수 있습니다.
+[Mac·Windows 공개 다운로드](https://github.com/dokim111/nonsul-review/releases/tag/desktop-v0.1.3)에서 컴퓨터에 맞는 ZIP을 받으세요. 압축을 모두 풀면 별도 Python 설치 없이 사용할 수 있습니다.
 
 | 컴퓨터 | 받을 파일 | 열 파일 |
 |---|---|---|
-| Apple Silicon Mac (M 시리즈) | [macOS-arm64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.2/Nonsul-Grader-macOS-arm64.zip) | Nonsul Grader.app |
-| Intel Mac | [macOS-x86_64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.2/Nonsul-Grader-macOS-x86_64.zip) | Nonsul Grader.app |
-| Windows x64 | [Windows-x64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.2/Nonsul-Grader-Windows-x64.zip) | Nonsul Grader 폴더의 Nonsul Grader.exe |
+| Apple Silicon Mac (M 시리즈) | [macOS-arm64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.3/Nonsul-Grader-macOS-arm64.zip) | Nonsul Grader.app |
+| Intel Mac | [macOS-x86_64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.3/Nonsul-Grader-macOS-x86_64.zip) | Nonsul Grader.app |
+| Windows x64 | [Windows-x64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.3/Nonsul-Grader-Windows-x64.zip) | Nonsul Grader 폴더의 Nonsul Grader.exe |
 
-1. 앱을 열고 **시험지 전체 채점 → 시험 자료 → 시험지 예제**를 누르세요. 두 문제를 합쳐 **7/10점**이 표시됩니다. 이 예제는 무료이며 로그인이 필요 없습니다.
-2. **한 반 빠른 채점**에서 전체 채점기준과 반 전체 답안 PDF를 함께 선택하세요. 문제 본문이 기준표에 포함되면 두 파일로 시작할 수 있습니다. 별도 시험지가 있으면 함께 선택하세요. **학생별 PDF 먼저 저장**은 원본 페이지를 로컬에서 분할합니다. **학생 답안**에서 여러 학생의 답안을 선택하고, **문항 나누기 · 배정 확인**에서 문항 번호·배점·답안 연결을 점검합니다.
-3. **구독 채점**은 고정 기준으로 반 전체를 채점합니다. ChatGPT는 계정 연결 후 앱에서 직접 실행할 수 있고, Claude·Gemini는 공식 채팅에서 요청 파일에 답한 후 JSON을 앱에 적용할 수 있습니다. **개발자 API로 채점할 때는 계정 연결**에서 사용할 공급자마다 키를 복사해 해당 행의 **붙여넣기**를 누릅니다. **입력한 키 저장**을 한 번 누른 뒤 **모든 학생 시험 채점**을 시작합니다. 학생별·항목별 결과와 근거를 보면서 강사가 수정·확정하고 JSON으로 내보낼 수 있습니다.
-4. 이미 채점한 시험은 **시험 결과 JSON 열기**로 다시 여세요. API 키 없이 저장된 학생별 점수와 근거를 검토할 수 있습니다.
+### 한 반을 자동 채점하려면
 
-![시험지, 학생 답안, 채점 기준을 한눈에 확인하는 공개 채점실](docs/images/grading-exam-workspace.png)
+1. 압축을 풀어 앱을 열고 **시험지 전체 채점 → 시험 자동채점**을 누릅니다. **전체 시험지**와 **반 전체 답안 합본** PDF를 고른 뒤 결과 폴더를 선택합니다. 강사 배점표는 있으면 추가합니다. 배점표가 없으면 앱이 시험지의 각 대문항에서 평가 기준을 만들어 반 전체에 공통 적용합니다.
+2. **학생당 쪽 수**는 이름·수험번호·원본의 쪽 번호로 나눌 때는 비워 둡니다. 실제로 모든 학생에게 같은 장수의 답안지를 나눠줬다면 해당 수를 입력합니다. 이름 없는 뒷장, 중복 이름, 누락으로 귀속이 불분명한 쪽은 검토 목록에 표시됩니다. 전체 시험지에 인쇄된 만점이 우선입니다. 문항에 만점이 없을 때 적용할 앱 기준도 화면에서 정할 수 있습니다.
+3. **채점 지침**은 예시에서 선택하거나 강사가 직접 입력합니다. **전사·기준**에 사용할 생성 모델과 **판단**에 사용할 **Jev** 또는 **Gemini Decisions**를 선택합니다. **서술형 피드백 생성**을 켜면 학생·문항별 첨삭 초안이 추가됩니다. 계정을 연결한 경우 생성 작업은 ChatGPT 구독이 기본입니다. 다른 생성 모델을 사용하려면 개발자 API를 명시적으로 고릅니다. 화면에서 실행 경로를 확인한 뒤 **자동채점 실행**을 한 번 누릅니다.
+
+   | 작업 | 자동 실행에 사용하는 경로 |
+   |---|---|
+   | 스캔 전사, 대문항별 채점기준 생성 | ChatGPT 구독의 계정 모델 또는 OpenAI·Claude·Gemini 개발자 API |
+   | 항목별 점수·판단 근거·미보정 확률 | Jev API 또는 Gemini Decisions API |
+   | 선택한 학생·문항별 피드백 | 위 생성 경로와 동일하게 쓰거나 별도 선택. API 기본 모델은 GPT-6.2 Sol, Claude Opus 5.5, Gemini Neon |
+   | Claude·Gemini 개인 구독 | **구독 채점**과 **구독으로 전사**에서 공식 채팅에 파일을 첨부하고 응답을 앱으로 가져오는 경로 |
+
+4. 앱이 학생별 원본 PDF를 분리하고 대문항별 작업을 병렬로 수행합니다. 한 문항의 루브릭은 학생들이 공유합니다. 보류·요청 오류가 있을 때도 처리 가능한 문항을 계속 채점합니다. **진행과 예외 → 선택 예외 원본·수정**에서 해당 쪽만 대조한 뒤 같은 파일·설정·결과 폴더로 다시 실행하면 이미 검증된 판정을 재사용합니다.
+5. 결과 폴더에서 **문항별_채점기준.md**, **반성적표.csv**, **시험결과.json**, **검토목록.json**을 확인합니다. 피드백을 켰다면 **학생별_피드백_초안** 폴더도 생성됩니다. **시험 결과·피드백 열기**로 원문·판정 근거를 확인한 뒤 강사가 점수를 확정합니다. 첨삭 시간 비교는 **첨삭 시간 측정**에서 수기/앱 보조 조건을 따로 기록합니다.
+
+처음 설정한다면 [계정과 API 키 등록](docs/api-setup.md)을 보세요. [조교용 상세 사용 안내](docs/desktop-app.md)에는 실제 데이터의 배점이 다르거나 앞·뒷면이 누락됐을 때의 처리와 별도 문제지가 없는 경우의 대안도 있습니다. 외부 호출 없이 기존 결과를 보려면 **시험 결과 JSON 열기**, 기능을 둘러보려면 **시험지 예제**를 선택하세요.
+
+[3문항 시험지와 11쪽 합본으로 따라 하기](examples/classroom-auto/README.md) · [시험지 PDF](examples/classroom-auto/exam.pdf) · [답안 합본 PDF](examples/classroom-auto/answers.pdf)
+
+![시험 자동채점의 입력과 모델 선택 화면](docs/images/grading-auto.png)
 
 [그림과 함께 보는 설치·사용 안내](docs/desktop-app.md) · [API 키와 GitHub 설정](docs/api-setup.md) · [앱 소스](src/nonsul_review/grading/app.py) · [MIT 라이선스](LICENSE)
 

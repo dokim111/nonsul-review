@@ -310,7 +310,11 @@ def exam_cost(exam, judge, model, generator, cache):
 
 
 def _report(rows, *, demo=False):
-    total_max = sum(num(row["maximum"]) for row in rows)
+    total_max = (
+        float(sum(num(row["maximum"]) for row in rows))
+        if all(row["maximum"] is not None for row in rows)
+        else None
+    )
     scores = [
         row["score"]
         for row in rows
@@ -321,7 +325,7 @@ def _report(rows, *, demo=False):
         "schema_version": 1,
         "type": "exam_grade",
         "questions": rows,
-        "maximum": float(total_max),
+        "maximum": total_max,
         "complete": len(scores),
         "total": float(sum(num(s["total"]) for s in scores)) if complete else None,
         "status": "review_required"

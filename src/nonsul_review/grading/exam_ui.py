@@ -134,7 +134,8 @@ class ExamWorkspace:
         panel = ttk.Frame(sources)
         action = ttk.Frame(sources)
         action.pack(side="bottom", fill="x", pady=(8, 0))
-        self.button(action, "한 반 빠른 채점", self.quick_class, primary=True)
+        self.button(action, "시험 자동채점", self.auto_class, primary=True)
+        self.button(action, "한 반 빠른 채점", self.quick_class)
         self.prepare_button = self.button(
             action, "문항 나누기 · 배정 확인 →", self.prepare, side="right"
         )
@@ -269,6 +270,11 @@ class ExamWorkspace:
                 page.grid()
             else:
                 page.grid_remove()
+
+    def auto_class(self):
+        from .auto_ui import open_auto_exam
+
+        return open_auto_exam(self)
 
     def quick_class(self):
         from .quick_intake import QuickIntake
@@ -980,6 +986,8 @@ class ExamWorkspace:
             text = row["problem"] + "\n\n학생 답안\n" + (row["answer"] or "배정된 답안 없음")
             if row.get("error"):
                 text += "\n\n요청 오류 · " + row["error"]
+            if row.get("policy_notice"):
+                text += "\n\n채점 지침 · " + str(row["policy_notice"])
             if item:
                 details = [
                     "판정 근거 · "
@@ -994,6 +1002,24 @@ class ExamWorkspace:
                 for level, v in rule["levels"].items():
                     details.append(f"{level} · {v['points']:g}점  {v['description']}")
                 text = "\n".join(details) + "\n\n" + text
+            feedback = row.get("feedback")
+            if isinstance(feedback, dict) and feedback.get("status") == "teacher_review_draft":
+                from .common import digest
+
+                notes = [
+                    f"{c['criterion']} · {c['comment']}\n답안 근거  {c['quote']}"
+                    for c in feedback.get("comments", [])
+                    if isinstance(c, dict)
+                    and all(isinstance(c.get(k), str) for k in ("criterion", "comment", "quote"))
+                    and (not item or item["id"] == c["criterion"])
+                ]
+                if notes:
+                    heading = "서술형 피드백 · 강사 검토용 초안"
+                    if feedback.get("score_hash") != digest(row["score"]):
+                        heading += " (이전 채점 기준, 강사 확정 내용과 대조)"
+                    text = heading + "\n" + "\n\n".join(notes) + "\n\n" + text
+            if row.get("feedback_error"):
+                text += "\n\n피드백 생성 미완료 · " + str(row["feedback_error"])
         self.replace(self.evidence, text, True)
 
     def review_item(self):
@@ -1088,13 +1114,15 @@ class ExamWorkspace:
         }
 
     def open_result(self):
-        from .exam_workspace import read_workspace
-
         path = filedialog.askopenfilename(
             parent=self.root, title="시험 결과 JSON 열기", filetypes=[("시험 결과 JSON", "*.json")]
         )
-        if not path:
-            return
+        if path:
+            self.open_snapshot(path)
+
+    def open_snapshot(self, path):
+        from .exam_workspace import read_workspace
+
         data = read_workspace(path)
         if self.has_work() and not messagebox.askyesno(
             "시험 결과 JSON 열기",
@@ -1126,6 +1154,7 @@ class ExamWorkspace:
         self.draw_scores()
         self.phase.select(2)
         self.desk.status.set(f"{Path(path).name} · 저장된 {len(self.results)}명 결과를 열었습니다.")
+        return True
 
     def export(self):
         from .app import save_json
