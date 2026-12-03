@@ -126,7 +126,7 @@ class GradingDesk:
         gens = ttk.Frame(criteria)
         gens.pack(fill="x")
         self.variables["gen"] = tk.StringVar(
-            root, "Claude"
+            root, "OpenAI"
         )  # Explicit API in the guided exam view.
         self.single = SingleGeneration(self)
         self.scan_generation = SingleGeneration(self)

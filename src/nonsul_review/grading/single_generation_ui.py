@@ -9,13 +9,13 @@ from .common import digest
 from .generation_preferences import DEFAULT_PLAN
 from .providers import GEN, generate
 
-PREFERRED = "Claude Opus 5.5 · 기본 구독"
+PREFERRED = "ChatGPT · GPT-6.2 Sol 권장"
 ROUTES = {
     PREFERRED: DEFAULT_PLAN,
-    "ChatGPT · GPT-6.2 Sol 권장": "chatgpt-plan",
+    "Claude Desktop · Opus 5.5 권장": "claude-plan",
     "Google AI 개인 구독": "google-plan",
-    "Claude Opus 5.5 · API": "anthropic",
     "GPT-6.2 Sol · API": "openai",
+    "Claude Opus 5.5 · API": "anthropic",
     "Gemini Neon · API": "gemini",
 }
 PLANS = tuple(code for code in ROUTES.values() if code not in GEN)

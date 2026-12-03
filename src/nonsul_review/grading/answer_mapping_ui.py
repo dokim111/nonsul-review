@@ -130,7 +130,8 @@ class AnswerMappingPane(ttk.Frame):
             self.title.configure(
                 text=f"{qid}   ·   시험지 문항" if question else "문항을 선택하세요"
             )
-        self.status.set(audit.get("reason", ""))
+        notices = [audit.get("reason"), (current or {}).get("transcription_notice")]
+        self.status.set("\n".join(n for n in notices if n))
         self.route.set("원문 출처  " + ", ".join(dict.fromkeys(sources)) if sources else "")
         if labels:
             self.source.tag_configure("marker", background="#d6ece7", foreground="#174d43")

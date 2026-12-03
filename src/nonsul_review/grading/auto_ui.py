@@ -19,8 +19,8 @@ from .providers import GEN, KEY, generate
 PLAN = "ChatGPT 개인 구독"
 CLAUDE = "Claude Desktop 개인 구독 · Opus 5.5 권장"
 PLANS = {
-    CLAUDE: DEFAULT_PLAN,
-    PLAN: "chatgpt-plan",
+    PLAN: DEFAULT_PLAN,
+    CLAUDE: "claude-plan",
     "Google AI 개인 구독 · Antigravity": "google-plan",
 }
 SAME = "기본 생성 경로와 동일"
@@ -33,9 +33,9 @@ POLICIES = (
 )
 ROUTES = {
     **PLANS,
+    "GPT-6.2 Sol · API": "openai",
     "Claude Opus 5.5 · API": "anthropic",
     "Gemini Neon · API": "gemini",
-    "GPT-6.2 Sol · API": "openai",
 }
 JUDGES = {
     "Jev · 판단 API (권장)": ("jev", "jev-latest"),
@@ -93,15 +93,14 @@ class AutoExamDialog:
         # Keep each explicitly selected route when the instructor reopens this dialog.
         selected = getattr(self.desk, "class_generation_routes", {})
         self.desk.class_generation_routes = selected
-        self.generation = tk.StringVar(win, selected.get("main", CLAUDE))
+        self.generation = tk.StringVar(win, selected.get("main", PLAN))
         self.answer_ocr_route = tk.StringVar(win, selected.get("answer", SAME))
-        self.judge = tk.StringVar(
-            win,
-            next(
-                (name for name, (p, _) in JUDGES.items() if p == self.desk.judge()),
-                next(iter(JUDGES)),
-            ),
+        default_judge = next(
+            (name for name, (code, _) in JUDGES.items() if code == self.desk.judge()),
+            next(iter(JUDGES)),
         )
+        self.judge = tk.StringVar(win, selected.get("judge", default_judge))
+        self.judge.trace_add("write", lambda *_: selected.update(judge=self.judge.get()))
         self.roster = tk.StringVar(win)
         self.input_summary = tk.StringVar(win)
         self.input_dialog = None
@@ -411,8 +410,15 @@ class AutoExamDialog:
             if self.judge.get() == PLAN_JUDGE and not main_plan:
                 self.status.set("구독 채점은 전사·기준 생성에서 개인 구독을 선택하세요.")
             elif main_plan:
-                value = self.route("main")[1] or "계정 연결 필요"
-                self.status.set("구독 모델  " + (value if len(value) < 30 else value[:27] + "…"))
+                code, model, _ = self.route("main")
+                if model:
+                    self.status.set(
+                        "구독 모델  " + (model if len(model) < 30 else model[:27] + "…")
+                    )
+                elif code == DEFAULT_PLAN:
+                    self.status.set(f"권장 {SOL_MODEL} · 계정 연결 필요")
+                else:
+                    self.status.set("구독 모델  계정 연결 필요")
             else:
                 self.status.set("개발자 API 사용")
 
@@ -445,9 +451,9 @@ class AutoExamDialog:
     def manual(self):
         messagebox.showinfo(
             "구독과 판단 API",
-            "기본 생성은 Claude Desktop의 Opus 5.5를 권장합니다. 손글씨에 Sol을 쓰려면 ‘학생 답안 전사’만 ‘ChatGPT 개인 구독’으로 선택하고 계정의 모델 목록에서 GPT-6.2 Sol을 선택하세요. 선택한 한 경로로만 해당 쪽 이미지를 보냅니다.\n\n"
+            "시험지·기준표와 손글씨 답안 전사, 루브릭, 선택한 피드백의 기본은 ChatGPT 개인 구독의 GPT-6.2 Sol입니다. ‘계정 연결·모델’에서 사용할 모델을 확인하세요. 개발자 API를 쓰려면 ‘GPT-6.2 Sol · API’를 고릅니다. 작업별로 Claude Opus 5.5나 Gemini를 선택할 수도 있습니다.\n\n"
             "ChatGPT와 Google AI 구독은 연결한 계정에서 전사·채점 기준·피드백을 생성합니다. Google은 이 컴퓨터의 Antigravity를 사용합니다. Claude 구독은 Claude Desktop에서 한 회차의 시작 문구를 보내고 요청한 도구를 승인하면 같은 시험에 응답을 돌려줍니다.\n\n"
-            "문항별 점수와 선택 확률을 원하면 Jev 또는 Gemini Decisions의 판단 API 키를 등록하세요. API 키 없이 점수 제안을 받으려면 ‘선택한 구독으로 채점’을 고르세요. 구독 채점에는 판단 확률이 제공되지 않습니다.",
+            "점수 판단은 Jev API가 기본입니다. Gemini Decisions로 바꿀 수 있습니다. 선택한 판단 모델의 API 키를 등록하세요. API 키 없이 점수 제안을 받으려면 ‘선택한 구독으로 채점’을 고르세요. 구독 채점에는 판단 확률이 제공되지 않습니다.",
             parent=self.window,
         )
 
@@ -815,6 +821,8 @@ def edit_page(dialog, role, page, path):
             messagebox.showerror("원본 보기", str(exc), parent=win)
 
     ttk.Button(header, text="원본 보기", command=show).pack(side="right")
+    if original.get("transcription_notice"):
+        ttk.Label(f, text=original["transcription_notice"], wraplength=510).pack(anchor="w")
     ttk.Label(
         f,
         text="필요한 부분만 수정하세요. 같은 자료와 설정으로 다시 실행하면 이전 기록을 재사용합니다.",

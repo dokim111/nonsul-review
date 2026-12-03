@@ -61,5 +61,20 @@ def test_connected_model_selection_and_parent_grab(tmp_path, monkeypatch):
             and desk.chatgpt_plan_model == "old"
             and parent.grab_current() == parent
         )
+        # Reopening the same local account preserves the explicit older model.
+        reopened = ui.with_chatgpt_plan(desk, parent, received.append)
+        picker = [c for c in widgets(reopened) if c.winfo_class() == "TCombobox"][-1]
+        assert picker.get().endswith(" · old")
+        reopened.destroy()
+        session.catalog = {"remaining": "Only model"}
+        changed = ui.with_chatgpt_plan(desk, parent, received.append)
+        picker = [c for c in widgets(changed) if c.winfo_class() == "TCombobox"][-1]
+        assert not picker.get()
+        next(
+            c
+            for c in widgets(changed)
+            if c.winfo_class() == "TButton" and c.cget("text") == "선택한 모델 사용"
+        ).invoke()
+        assert len(received) == 1 and changed.winfo_exists()
     finally:
         root.destroy()

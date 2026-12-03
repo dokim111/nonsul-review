@@ -75,6 +75,7 @@ def test_image_only_pdf_mock_single_consent_caching_and_corrections(tmp_path):
             "text": text,
             "blank": False,
             "uncertain": n == 2,
+            "written_final_value": 345 if n == 3 else True,
             "roster": {
                 "student_name": name,
                 "student_id": None,
@@ -89,6 +90,10 @@ def test_image_only_pdf_mock_single_consent_caching_and_corrections(tmp_path):
     a = ingest(paper, path, guide, generate_fn=fake, model="mock", cache=cache)
     assert calls == [1, 2, 3] and a["holds"]["Alice"] and not a["holds"]["Bob"]
     assert a["documents"]["answer"]["pages"][1]["response_model"] == "fixture"
+    assert "written_final_value" not in a["documents"]["answer"]["pages"][0]
+    checked = a["documents"]["answer"]["pages"][2]
+    assert checked["status"] == "ready" and "345" in checked["transcription_notice"]
+    assert "345" not in checked["text"] and checked["written_final_value"] == "345"
     r = ingest(
         paper,
         path,
@@ -209,3 +214,23 @@ def test_ambiguous_subpart_marks_do_not_become_app_default_or_whole_maximum(tmp_
     )
     assert output["questions"][0]["maximum"] is None
     assert output["holds"]["A"]["Q1"]
+
+
+@pytest.mark.parametrize(
+    ("written", "transcript", "expected_notice"),
+    [
+        ("345", "마지막 줄에 ③④⑤", True),
+        ("345", "이전 계산 1345, 중간 결과 3450, 비율 .345", True),
+        ("345", "값은 −345 또는 345.6", True),
+        ("345", "정리하면 x=３４５.00개", False),
+        ("-12345", r"최종값은 −12{,}345", False),
+        ("１２，３４５", "답: 12 345", False),
+        ("12345", r"값 = 12\,345", False),
+        ("2 또는 5", "최종값을 적지 않음", False),
+        (None, "②", False),
+    ],
+)
+def test_transcription_final_number_advisory(written, transcript, expected_notice):
+    from nonsul_review.grading.transcript_numbers import final_number_notice
+
+    assert bool(final_number_notice(written, transcript)) == expected_notice

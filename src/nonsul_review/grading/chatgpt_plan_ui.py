@@ -51,6 +51,10 @@ def with_chatgpt_plan(desk, parent, on_ready):
     model_map = {}
     notice = tk.StringVar(win)
     stop = Event()
+    preferred_models = getattr(desk, "chatgpt_model_by_client", {})
+    desk.chatgpt_model_by_client = preferred_models
+    if current and getattr(desk, "chatgpt_plan_model", None):
+        preferred_models[current.client] = desk.chatgpt_plan_model
     selected = [current]
     pending = [None]
 
@@ -74,21 +78,18 @@ def with_chatgpt_plan(desk, parent, on_ready):
         label = next((k for k, v in account_map.items() if v and v[0] == client_id), None)
         accounts.set(label or (next(iter(account_map)) if rows else "새 계정 또는 워크스페이스"))
 
-    def fill_catalog(session, preferred=None):
+    def fill_catalog(session):
         selected[0] = session
         model_map.clear()
         model_map.update({f"{name} · {slug}": slug for slug, name in session.catalog.items()})
         model_box.configure(values=list(model_map))
-        slug = (
-            preferred
-            if preferred in session.catalog
-            else (SOL_MODEL if SOL_MODEL in session.catalog else next(iter(session.catalog), None))
-        )
+        preferred = preferred_models.get(session.client, SOL_MODEL)
+        slug = preferred if preferred in session.catalog else None
         model_var.set(next((k for k, v in model_map.items() if v == slug), ""))
         notice.set(
-            "연결됨 · 이 계정의 모델을 선택하세요. 손글씨 전사 권장 · GPT-6.2 Sol"
-            if SOL_MODEL in session.catalog
-            else "연결됨 · 이 계정에서 제공하는 모델을 선택하세요."
+            "연결됨 · 전사·생성 권장 모델은 GPT-6.2 Sol입니다. 사용할 모델을 확인하세요."
+            if slug
+            else "추천 모델 또는 이전 선택이 계정 목록에 없습니다. 사용할 모델을 직접 선택하세요."
         )
 
     def choose(_event=None):
@@ -98,7 +99,7 @@ def with_chatgpt_plan(desk, parent, on_ready):
         consent_button.configure(state="normal" if profile else "disabled")
         active = sessions.get(profile[0]) if profile else None
         if active and active.access and active.catalog:
-            fill_catalog(active, getattr(desk, "chatgpt_plan_model", ""))
+            fill_catalog(active)
         else:
             selected[0] = None
             model_map.clear()
@@ -191,7 +192,7 @@ def with_chatgpt_plan(desk, parent, on_ready):
             return
         call = PlanGenerator(session, slug)
         desk.chatgpt_plan_session = session
-        desk.chatgpt_plan_model = slug
+        desk.chatgpt_plan_model = preferred_models[session.client] = slug
         close()
         desk.status.set(f"ChatGPT 구독 연결 · {slug}")
         on_ready(call)
