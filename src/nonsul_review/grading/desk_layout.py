@@ -195,6 +195,19 @@ class DeskLayout:
         self.book = ttk.Notebook(self.main, style="Workspace.TNotebook")
         self.book.pack(fill="both", expand=True)
         self.account_window = None
+        self.timing_window = None
+        ttk.Button(self.top, text="첨삭 시간 측정", command=self.open_timer).pack(
+            side="right", padx=6
+        )
+
+    def open_timer(self):
+        from .ta_time import TimingWindow
+
+        if self.timing_window is None or not self.timing_window.winfo_exists():
+            self.timing_window = TimingWindow(self.desk.root)
+        self.timing_window.deiconify()
+        self.timing_window.lift()
+        return self.timing_window
 
     def connect(self, pages, judges):
         desk = self.desk
@@ -215,7 +228,13 @@ class DeskLayout:
             )
             button.pack(fill="x", pady=1)
             self.nav_buttons[str(page)] = button
-        self.small_account = ttk.Button(self.top, text="계정 연결", command=desk.accounts)
+        self.small_account = ttk.Menubutton(self.top, text="계정 연결")
+        account_menu = tk.Menu(self.small_account, tearoff=False)
+        account_menu.add_command(
+            label="ChatGPT 구독 연결", command=lambda: self.open_plan(desk.root)
+        )
+        account_menu.add_command(label="개발자 API 키 설정", command=desk.accounts)
+        self.small_account.configure(menu=account_menu)
         models = ttk.Frame(self.top)
         models.pack(side="right")
         self.route = ttk.Label(models, style="Hint.TLabel")
@@ -246,6 +265,34 @@ class DeskLayout:
         modifier = "Command" if desk.root.tk.call("tk", "windowingsystem") == "aqua" else "Control"
         for n, (_, page, _) in enumerate(pages, start=1):
             desk.root.bind(f"<{modifier}-Key-{n}>", lambda _e, p=page: self.book.select(p))
+
+    def open_plan(self, parent, status=None):
+        from .chatgpt_plan_ui import with_chatgpt_plan
+
+        if self.desk.busy:
+            self.desk.status.set("진행 중인 요청이 끝나면 계정을 연결할 수 있습니다.")
+            return
+
+        def connected(_session):
+            message = f"ChatGPT 구독 계정 · {self.desk.chatgpt_plan_model}"
+            self.desk.status.set(message)
+            if status is not None:
+                status.set(message)
+
+        dialog = with_chatgpt_plan(self.desk, parent, connected)
+        if dialog is not None and status is not None:
+
+            def refresh_after_close(event):
+                if event.widget is dialog and parent.winfo_exists():
+                    status.set(self.plan_status())
+
+            dialog.bind("<Destroy>", refresh_after_close, add="+")
+
+    def plan_status(self):
+        model = getattr(self.desk, "chatgpt_plan_model", "")
+        return (
+            f"ChatGPT 구독 계정 · {model}" if model else "기본 브라우저에서 ChatGPT로 로그인합니다."
+        )
 
     def sync(self, _event=None):
         selected = self.book.select()
@@ -298,6 +345,19 @@ def show_accounts(desk, provider=None):
     body = ttk.Frame(win, padding=16)
     body.pack(fill="both", expand=True)
     ttk.Label(body, text="계정 연결", style="Title.TLabel").pack(anchor="w")
+    plan = ttk.Frame(body)
+    plan.pack(fill="x", pady=(8, 8))
+    plan_status = tk.StringVar(win, value=layout.plan_status())
+    ttk.Button(
+        plan,
+        text="ChatGPT 구독 연결",
+        name="connect_chatgpt_plan",
+        command=lambda: layout.open_plan(win, plan_status),
+    ).pack(side="right", padx=(10, 0))
+    ttk.Label(plan, text="개인 구독", style="Summary.TLabel").pack(anchor="w")
+    ttk.Label(plan, textvariable=plan_status, style="Hint.TLabel", wraplength=280).pack(anchor="w")
+    ttk.Separator(body).pack(fill="x", pady=(0, 8))
+    ttk.Label(body, text="개발자 API 키", style="Summary.TLabel").pack(anchor="w")
     ttk.Label(
         body,
         text="사용할 공급자의 키를 입력한 뒤 한 번에 저장하세요. 빈 칸은 기존 설정을 유지합니다.",

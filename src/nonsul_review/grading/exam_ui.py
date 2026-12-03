@@ -52,9 +52,10 @@ class ExamWorkspace:
         )
         bottom = ttk.Frame(check)
         bottom.pack(side="bottom", fill="x", pady=2)
+        self.button(bottom, "구독 채점", self.subscription_grading, primary=True)
         self.button(bottom, "API 키 등록", self.keys_dialog)
         self.button(bottom, "이 학생 시험 채점", lambda: self.run(False))
-        self.button(bottom, "모든 학생 시험 채점", lambda: self.run(True), primary=True)
+        self.button(bottom, "모든 학생 시험 채점", lambda: self.run(True))
         models = ttk.Frame(check)
         models.pack(side="bottom", fill="x", pady=3)
         ttk.Label(models, text="판단").pack(side="left")
@@ -94,9 +95,12 @@ class ExamWorkspace:
         self.report = tk.StringVar(
             value="확인한 문항을 채점하면 학생별 총점과 항목 근거가 나타납니다."
         )
-        ttk.Label(score, textvariable=self.report, style="Summary.TLabel", wraplength=540).pack(
-            anchor="w", pady=4
-        )
+        result_summary = ttk.Frame(score)
+        result_summary.pack(fill="x")
+        self.button(result_summary, "반 전체 검수·성적표", self.review_class, side="right")
+        ttk.Label(
+            result_summary, textvariable=self.report, style="Summary.TLabel", wraplength=380
+        ).pack(anchor="w", pady=4)
         actions = ttk.Frame(score)
         actions.pack(side="bottom", fill="x")
         ttk.Label(actions, text="검수자").pack(side="left")
@@ -130,8 +134,9 @@ class ExamWorkspace:
         panel = ttk.Frame(sources)
         action = ttk.Frame(sources)
         action.pack(side="bottom", fill="x", pady=(8, 0))
+        self.button(action, "한 반 빠른 채점", self.quick_class, primary=True)
         self.prepare_button = self.button(
-            action, "문항 나누기 · 배정 확인 →", self.prepare, primary=True, side="right"
+            action, "문항 나누기 · 배정 확인 →", self.prepare, side="right"
         )
         panel.pack(fill="both", expand=True)
         panel.rowconfigure(0, weight=1)
@@ -212,7 +217,10 @@ class ExamWorkspace:
             self.viewer[key] = info
             heading = ttk.Frame(page)
             heading.pack(fill="x", pady=(3, 5))
+            if key == "teacher":
+                self.button(heading, "원본 배점표 확인·적용", self.review_teacher, side="right")
             if key == "answer":
+                self.button(heading, "학생별 PDF 먼저 저장", self.export_student_pdfs, side="right")
                 self.answer_heading = heading
             ttk.Label(heading, text=label + " 원문", style="Summary.TLabel").pack(
                 side="left", padx=(0, 8)
@@ -261,6 +269,45 @@ class ExamWorkspace:
                 page.grid()
             else:
                 page.grid_remove()
+
+    def quick_class(self):
+        from .quick_intake import QuickIntake
+
+        QuickIntake(self).pick()
+
+    def subscription_grading(self):
+        from .subscription_grading import open_subscription_grading
+
+        self.current()
+        open_subscription_grading(self)
+
+    def review_class(self):
+        from .class_review import open_class_review
+
+        open_class_review(self)
+
+    def review_teacher(self):
+        from .exam_rubric_review import review_teacher_table
+        from .quick_intake import preserve_teacher_input
+
+        paper, teacher, _ = self.signature()
+        if not paper.strip() or not teacher.strip():
+            raise ValueError("시험지와 원본 배점표를 먼저 입력하세요.")
+        current = self.students
+
+        def apply(markdown):
+            if self.students is not current or self.signature()[:2] != (paper, teacher):
+                raise ValueError("시험 자료가 바뀌었습니다. 배점표를 다시 확인하세요.")
+            if teacher != markdown:
+                self.docs["teacher"] = preserve_teacher_input(teacher, self.docs["teacher"])
+                self.describe("teacher", self.docs["teacher"])
+            self.replace(self.sources["teacher"], markdown)
+            self.check_inputs()
+            self.desk.status.set(
+                "강사가 확인한 고정 배점표를 적용했습니다. 문항 배정을 확인하세요."
+            )
+
+        review_teacher_table(self.desk, paper, teacher, apply)
 
     def open_source_card(self, key):
         self.show_source(key)
@@ -494,6 +541,11 @@ class ExamWorkspace:
         self.active = names[0][0]
         self.replace(self.sources["answer"], self.students[self.active]["raw"])
         self.change_student(self.active)
+
+    def export_student_pdfs(self):
+        from .exam_roster import export_class_scan
+
+        export_class_scan(self.desk)
 
     def open_class_scan(self):
         from .exam_roster import assign_scan
@@ -865,6 +917,12 @@ class ExamWorkspace:
             )
             state = "강사 확정" if result["status"] == "expert_final" else "채점 제안"
             source = " · 오프라인 예제" if result.get("is_demo") else ""
+            if result.get("grading_route") == "subscription_chat":
+                source = (
+                    " · ChatGPT 구독 연결"
+                    if result.get("subscription_source") == "official_chatgpt_account_client"
+                    else " · 구독 채팅 (사용자 제출)"
+                )
             self.report.set(
                 f"{self.active} · {state} {total} · 완결 {result['complete']}/{len(result['questions'])}문항{source}"
             )
@@ -992,6 +1050,15 @@ class ExamWorkspace:
         self.results[self.active] = finalize_exam(
             result, self.edits.get(self.active, {}), self.desk.variables["reviewer"].get()
         )
+        if result.get("grading_route") == "subscription_chat":
+            for field in (
+                "grading_route",
+                "subscription_source",
+                "subscription_service",
+                "subscription_run_id",
+            ):
+                if field in result:
+                    self.results[self.active][field] = result[field]
         self.edits.pop(self.active, None)
         self.draw_scores()
         self.desk.status.set(f"{self.active}의 전체 시험 점수를 확정했습니다.")

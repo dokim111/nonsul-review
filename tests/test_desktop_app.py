@@ -193,3 +193,37 @@ def test_account_window_pastes_four_keys_in_sequence_without_exposing_existing_v
     cancel.invoke()
     assert desk.keys == expected
     assert len(read_count) == 4
+
+
+def test_subscription_settings_in_full_and_compact_account_controls_preserve_api_edits(
+    desk, monkeypatch
+):
+    plan_ui = importlib.import_module("nonsul_review.grading.chatgpt_plan_ui")
+    opened = []
+
+    def choose_plan(owner, parent, ready):
+        assert owner is desk
+        opened.append(parent)
+        owner.chatgpt_plan_model = "offline-selection"
+        ready(object())
+
+    monkeypatch.setattr(plan_ui, "with_chatgpt_plan", choose_plan)
+    desk.root.deiconify()
+    desk.root.geometry("660x540")
+    desk.root.update()
+    menu = desk.root.nametowidget(desk.layout.small_account.cget("menu"))
+    menu.invoke("ChatGPT 구독 연결")
+    assert opened == [desk.root]
+    assert "offline-selection" in desk.status.get()
+    menu.invoke("개발자 API 키 설정")
+    win = desk.layout.account_window
+    win.update()
+    body = win.winfo_children()[0]
+    entries = [child for section in body.winfo_children() for child in section.winfo_children()]
+    key = next(w for w in entries if w.winfo_name() == "jev_key")
+    key.insert(0, "unsaved-jev-fixture")
+    connect = next(w for w in entries if w.winfo_name() == "connect_chatgpt_plan")
+    connect.invoke()
+    assert opened == [desk.root, win]
+    assert key.get() == "unsaved-jev-fixture" and desk.keys == {}
+    win.event_generate("<Escape>")

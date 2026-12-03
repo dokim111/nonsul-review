@@ -606,8 +606,13 @@ def main(argv=None):
             from tempfile import TemporaryDirectory
 
             import pypdfium2 as pdfium
+            from jwt.algorithms import get_default_algorithms
 
             from .exam_input import preview_png, read_exam_file
+            from .exam_pdf_export import save_student_pdfs
+
+            if "RS256" not in get_default_algorithms():
+                raise RuntimeError("ChatGPT sign-in requires the bundled RSA verification backend")
 
             with TemporaryDirectory() as folder:
                 pdf_path = Path(folder, "smoke.pdf")
@@ -619,6 +624,10 @@ def main(argv=None):
                     pdf_path, pdf_source, 1
                 ).startswith(b"\x89PNG"):
                     raise RuntimeError("PDF preview check failed")
+                output = save_student_pdfs(pdf_path, pdf_source, {"S01": [1]}, folder)
+                with pdfium.PdfDocument(output / "001_S01.pdf") as student_pdf:
+                    if len(student_pdf) != 1:
+                        raise RuntimeError("Student PDF export check failed")
         finally:
             root.destroy()
         return 0
