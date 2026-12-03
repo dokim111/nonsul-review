@@ -51,29 +51,27 @@ def review_teacher_table(desk, paper_text, teacher_text, on_accept):
     editor("원본 채점기준", teacher_text, True)
     target = editor("채점에 적용할 고정표 · 직접 수정 가능", proposal)
 
-    def request_proposal(plan=None):
+    def request_proposal():
         if desk.busy:
             return
-        provider = "chatgpt-plan" if plan else desk.provider()
-        route = (
-            f"ChatGPT 구독 / {plan.model}" if plan else f"{provider} / {GEN[provider]} 개발자 API"
-        )
         before = target.get("1.0", "end-1c")
-        if not messagebox.askokcancel(
-            "원문 배점 AI 정리",
-            f"원본 배점 문구를 {route}에 보내 초안을 요청합니다(1회). "
-            "현재 편집한 표는 응답이 도착하면 초안으로 교체됩니다. 배점·지침·누락을 대조한 뒤 적용하세요.",
-            parent=win,
-        ):
-            return
 
-        def propose():
+        def confirm(provider, model):
+            route = ("개발자 API" if provider in GEN else "개인 구독") + " · " + model
+            return messagebox.askokcancel(
+                "원문 배점 AI 정리",
+                f"문제와 원본 배점 문구를 {route}로 보내 초안을 요청합니다(1회). "
+                "응답을 원본과 대조한 뒤 적용하세요.",
+                parent=win,
+            )
+
+        def propose(provider, plan):
             try:
                 if plan:
                     return ai_proposal(paper_text, teacher_text, provider, generate_fn=plan), ""
                 return ai_proposal(paper_text, teacher_text, provider), ""
-            except ValueError as e:
-                return None, str(e)
+            except ValueError as error:
+                return None, str(error)
 
         def ready(result):
             if not win.winfo_exists():
@@ -91,7 +89,9 @@ def review_teacher_table(desk, paper_text, teacher_text, on_accept):
                 "초안에 등급별 원문 인용을 넣었습니다. 각 문항의 부분점수와 예외 규정을 확인하세요."
             )
 
-        desk.start("원본 배점 AI 정리", None if plan else provider, propose, ready)
+        desk.single.run(
+            "원본 배점 AI 정리", propose, ready, valid=win.winfo_exists, parent=win, confirm=confirm
+        )
 
     def apply():
         if desk.busy:
@@ -111,13 +111,12 @@ def review_teacher_table(desk, paper_text, teacher_text, on_accept):
         win.destroy()
         on_accept(candidate)
 
-    def use_plan():
-        from .chatgpt_plan_ui import with_chatgpt_plan
-
-        with_chatgpt_plan(desk, win, request_proposal)
-
-    ttk.Button(footer, text="ChatGPT 구독 정리", command=use_plan).pack(side="left")
-    ttk.Button(footer, text="원문 배점 AI 정리", command=request_proposal).pack(side="left")
+    settings = ttk.Frame(body)
+    settings.pack(before=panes, fill="x", pady=(0, 5))
+    desk.single.chooser(settings)
+    ttk.Button(settings, text="원문 배점 AI 정리", command=request_proposal).pack(
+        side="left", padx=5
+    )
     ttk.Button(footer, text="취소", command=win.destroy).pack(side="right")
     ttk.Button(footer, text="확인한 고정표 적용", command=apply, style="Primary.TButton").pack(
         side="right", padx=5

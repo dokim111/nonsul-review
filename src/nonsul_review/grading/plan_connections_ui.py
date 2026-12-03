@@ -6,6 +6,7 @@ import webbrowser
 from tkinter import messagebox, ttk
 
 from . import plan_connections as settings
+from .generation_preferences import CLAUDE_MODEL, HOST_SELECTION
 
 LABELS = {"chatgpt-plan": "ChatGPT", "google-plan": "Google AI", "claude-plan": "Claude Desktop"}
 
@@ -240,6 +241,19 @@ def _claude(desk, parent, on_ready):
         body,
         "공식 Claude Desktop에 채점실 도구를 등록합니다. 실행할 때 Claude 대화에서 한 회차의 작업을 시작하면 결과가 자동으로 채점실에 돌아옵니다.",
     )
+    preferred = tk.StringVar(win, getattr(desk, "claude_plan_model", CLAUDE_MODEL))
+    ttk.Label(body, text="Claude 대화에서 사용할 모델").pack(anchor="w")
+    ttk.Combobox(
+        body,
+        name="claude_model",
+        textvariable=preferred,
+        state="readonly",
+        values=(CLAUDE_MODEL, HOST_SELECTION),
+    ).pack(fill="x")
+    _explain(
+        body,
+        "권장 모델은 Opus 5.5입니다. 공식 Claude Desktop 대화의 모델 메뉴에서 직접 선택하세요. 채점실은 실제 응답 모델 ID를 확인할 수 없습니다.",
+    )
     notice = tk.StringVar(win)
 
     def read():
@@ -303,6 +317,7 @@ def _claude(desk, parent, on_ready):
             active = getattr(desk, "claude_plan_session", None)
             if active is None or active.closed:
                 active = ClaudeHostSession()
+            active.preferred_model = desk.claude_plan_model = preferred.get()
             desk.claude_plan_session = active
             gen = active.generator()
         except (OSError, ValueError) as e:
@@ -361,7 +376,8 @@ def show_claude_handoff(desk, parent, session):
     ttk.Label(body, text="Claude에서 이 회차 시작", style="Summary.TLabel").pack(anchor="w")
     _explain(
         body,
-        "시작 문구를 복사해 공식 Claude Desktop의 새 대화에 보내세요. 원하는 모델을 선택하고 채점실 도구 사용을 허용하면 작업과 결과를 자동으로 주고받습니다. 이 창을 닫아도 채점은 계속됩니다.",
+        f"공식 Claude Desktop에서 먼저 모델을 선택하세요 · {getattr(session, 'preferred_model', CLAUDE_MODEL)}. "
+        "그 계정에서 제공되는 모델을 선택한 뒤 시작 문구를 보내고 채점실 도구를 허용하세요. 이 창을 닫아도 작업은 계속됩니다.",
     )
     text = tk.Text(body, width=54, height=5, wrap="word", relief="solid", borderwidth=1)
     text.insert("1.0", session.prompt)

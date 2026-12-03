@@ -87,6 +87,8 @@ def test_subscription_handles_single_rubric_and_finalized_feedback_without_keys(
             }
         return value, {"provider": code, "requested_model": "fixture"}
 
+    assert desk.single.provider() == "claude-plan"
+    desk.single.choice.set("Google AI 개인 구독")
     fake_generation(monkeypatch, "google-plan", generate)
     monkeypatch.setattr(desk, "accounts", lambda *_: pytest.fail("Unexpected API key prompt"))
     desk.put("problem", "기대 비용을 계산하세요.")
@@ -108,7 +110,7 @@ def test_subscription_handles_single_rubric_and_finalized_feedback_without_keys(
 def test_unconnected_subscription_never_falls_back_and_consultation_is_scoped(desk, monkeypatch):
     desk.put("problem", "문제 A")
     desk.put("answer", "학생 A의 풀이")
-    desk.single.choice.set("ChatGPT 개인 구독")
+    desk.single.choice.set("ChatGPT · GPT-6.2 Sol 권장")
     pending = []
     monkeypatch.setattr(
         single_generation_ui.plan_connections_ui,
@@ -168,3 +170,24 @@ def test_fixed_rubric_and_explicit_api_path_stay_available(desk, monkeypatch):
     )
     desk.prepare_rubric(False)
     assert started[0][1] == "anthropic" and "개발자 API" in started[0][0]
+
+
+def test_single_answer_scan_is_reviewed_before_replacing_editor(desk, monkeypatch, tmp_path):
+    from nonsul_review.grading import exam_sources
+
+    image = tmp_path / "answer.png"
+    desk.put("answer", "기존 답안")
+    captured = []
+    monkeypatch.setattr(app.filedialog, "askopenfilename", lambda **kw: str(image))
+    monkeypatch.setattr(
+        exam_sources, "review_files", lambda current, paths, done: captured.append((paths, done))
+    )
+    desk.open_file("answer")
+    assert desk.text("answer") == "기존 답안" and captured[0][0] == [image]
+    reviewed = [{"name": image.name, "pages": [{"text": "학생이 기입한 702", "status": "ready"}]}]
+    captured[0][1](reviewed)
+    assert desk.text("answer") == "학생이 기입한 702"
+    desk.open_file("answer")
+    desk.put("answer", "기다리는 동안 직접 수정")
+    captured[1][1](reviewed)
+    assert desk.text("answer") == "기다리는 동안 직접 수정"

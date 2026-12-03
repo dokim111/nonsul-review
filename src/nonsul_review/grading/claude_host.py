@@ -16,10 +16,11 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+from .generation_preferences import CLAUDE_MODEL
 from .providers import GeneratedFormatError, check_generated_text
 
 PROVIDER = "claude-plan"
-MODEL_LABEL = "Claude Desktop에서 선택한 모델"
+MODEL_LABEL = CLAUDE_MODEL
 CODE = re.compile(r"[0-9a-f]{32}\Z")
 MAX_JSON = 4 * 1024 * 1024
 MAX_IMAGE = 24 * 1024 * 1024
@@ -104,6 +105,7 @@ class ClaudeHostSession:
         self.code = secrets.token_hex(16)
         self.path = self.root / (self.code + ".db")
         self.timeout = float(timeout)
+        self.preferred_model = CLAUDE_MODEL
         self._closed = threading.Event()
         self._close_lock = threading.Lock()
         os.close(os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
@@ -130,7 +132,9 @@ class ClaudeHostSession:
             "매번 다음 작업을 확인하고, waiting이면 다시 확인하세요. 채점실이 종료되면 끝내세요."
         )
 
-    def generator(self, model=MODEL_LABEL):
+    def generator(self, model=None):
+        model = model or self.preferred_model
+
         def generate(provider, task, data, image=None):
             if provider != PROVIDER:
                 raise HostError("이 생성기는 Claude Desktop 회차에 연결되어 있습니다.")

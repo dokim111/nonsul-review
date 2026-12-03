@@ -6,16 +6,17 @@ from tkinter.scrolledtext import ScrolledText
 
 from . import plan_connections_ui
 from .common import digest
+from .generation_preferences import DEFAULT_PLAN
 from .providers import GEN, generate
 
-PREFERRED = "연결한 구독 우선"
+PREFERRED = "Claude Opus 5.5 · 기본 구독"
 ROUTES = {
-    "ChatGPT 개인 구독": "chatgpt-plan",
+    PREFERRED: DEFAULT_PLAN,
+    "ChatGPT · GPT-6.2 Sol 권장": "chatgpt-plan",
     "Google AI 개인 구독": "google-plan",
-    "Claude Desktop 개인 구독": "claude-plan",
+    "Claude Opus 5.5 · API": "anthropic",
     "GPT-6.2 Sol · API": "openai",
     "Gemini Neon · API": "gemini",
-    "Claude Opus 5.5 · API": "anthropic",
 }
 PLANS = tuple(code for code in ROUTES.values() if code not in GEN)
 CONSULT = (
@@ -33,18 +34,14 @@ class SingleGeneration:
         self.chat_context = None
 
     def provider(self):
-        if self.choice.get() != PREFERRED:
-            return ROUTES[self.choice.get()]
-        return next(
-            (c for c in PLANS if plan_connections_ui.connected_plan(self.desk, c)), PLANS[0]
-        )
+        return ROUTES[self.choice.get()]
 
-    def chooser(self, parent):
+    def chooser(self, parent, *, plans_only=False):
         ttk.Combobox(
             parent,
-            values=[PREFERRED, *ROUTES],
+            values=[label for label, code in ROUTES.items() if not plans_only or code in PLANS],
             textvariable=self.choice,
-            width=19,
+            width=25,
             state="readonly",
         ).pack(side="left", padx=3)
         ttk.Button(parent, text="연결·모델", command=lambda: self.connect(parent)).pack(
@@ -66,12 +63,14 @@ class SingleGeneration:
             self.desk, parent.winfo_toplevel(), provider, remember
         )
 
-    def run(self, name, work, ready, *, valid, parent=None):
+    def run(self, name, work, ready, *, valid, parent=None, confirm=None):
         if self.desk.busy or not valid():
             return
         owner = parent or self.desk.root
         provider = self.provider()
         if provider in GEN:
+            if confirm and not confirm(provider, GEN[provider]):
+                return
             self.desk.start(
                 f"{name} · 개발자 API · {GEN[provider]}",
                 provider,
@@ -88,10 +87,24 @@ class SingleGeneration:
                 or self.provider() != provider
             ):
                 return
+            if confirm and not confirm(provider, call.model):
+                return
             if provider == "claude-plan":
                 handoff = plan_connections_ui.show_claude_handoff(self.desk, owner, call.session)
                 if handoff is None:
                     return
+                if owner.grab_current() == owner:
+                    handoff.grab_set()
+
+                    def restore_grab(event):
+                        if (
+                            event.widget == handoff
+                            and owner.winfo_exists()
+                            and owner.winfo_ismapped()
+                        ):
+                            owner.grab_set()
+
+                    handoff.bind("<Destroy>", restore_grab, add="+")
                 if "cancel_single" not in handoff.children:
 
                     def stop():

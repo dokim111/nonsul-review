@@ -126,9 +126,10 @@ class GradingDesk:
         gens = ttk.Frame(criteria)
         gens.pack(fill="x")
         self.variables["gen"] = tk.StringVar(
-            root, "Gemini"
+            root, "Claude"
         )  # Explicit API in the guided exam view.
         self.single = SingleGeneration(self)
+        self.scan_generation = SingleGeneration(self)
         self.single.chooser(gens)
         self.entry(gens, "max", "만점", "10", 7)
         for key in ("teacher", "lecture", "policy"):
@@ -255,11 +256,35 @@ class GradingDesk:
         self.fields[key].edit_modified(False)
 
     def open_file(self, key):
-        name = filedialog.askopenfilename(parent=self.root, title=FIELDS[key], filetypes=TEXT_TYPES)
-        if name:
+        from .exam_input import IMAGE_EXTENSIONS, document_text
+        from .exam_sources import review_files
+
+        types = (
+            TEXT_TYPES
+            if key == "policy"
+            else [
+                ("문서·스캔", "*.md *.txt *.pdf *.png *.jpg *.jpeg *.webp"),
+                ("모든 파일", "*"),
+            ]
+        )
+        name = filedialog.askopenfilename(parent=self.root, title=FIELDS[key], filetypes=types)
+        if not name:
+            return
+        path = Path(name)
+        before = self.text(key)
+
+        def apply(text):
+            if self.text(key) != before:
+                self.status.set("원본을 여는 동안 입력이 바뀌었습니다. 파일을 다시 선택하세요.")
+                return
             self.single.reset_chat(force=True)
-            self.put(key, Path(name).read_text(encoding="utf-8-sig"))
+            self.put(key, text)
             self.invalidate()
+
+        if key != "policy" and path.suffix.lower() in {".pdf", *IMAGE_EXTENSIONS}:
+            review_files(self, [path], lambda docs: apply(document_text(docs[0])))
+        else:
+            apply(path.read_text(encoding="utf-8-sig"))
 
     def signature(self):
         return tuple(self.text(k) for k in ("problem", "teacher", "lecture", "policy")) + (

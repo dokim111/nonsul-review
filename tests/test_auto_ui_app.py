@@ -130,7 +130,7 @@ def test_subscriptions_first_selection_and_provider_specific_connection(
     # The user can register keys in advance; they do not opt into a billable generation route.
     desk.keys["anthropic"] = "fixture_only"
     dialog = set_files(desk.exam.auto_class(), tmp_path)
-    assert dialog.generation.get() == ui.PLAN
+    assert dialog.generation.get() == ui.CLAUDE
     assert ui.JUDGES[dialog.judge.get()][0] == "jev"
     calls = []
 
@@ -291,7 +291,8 @@ def test_exception_editor_updates_selected_original_page_without_model_calls(
             yield child
             yield from walk(child)
 
-    tools = list(walk(dialog.window))
+    page_dialog = next(w for w in dialog.window.winfo_children() if isinstance(w, tk.Toplevel))
+    tools = list(walk(page_dialog))
     editor = next(w for w in tools if w.winfo_class() == "Text")
     assert editor.get("1.0", "end-1c") == "읽기어려운답안"
     editor.insert("end-1c", " 보완")
@@ -306,3 +307,72 @@ def test_exception_editor_updates_selected_original_page_without_model_calls(
         )
     ]
     assert not desk.busy
+
+
+def test_answer_ocr_choice_is_separate_optional_and_survives_reopening(desk, tmp_path):
+    from types import SimpleNamespace
+
+    dialog = set_files(desk.exam.auto_class(), tmp_path)
+    assert dialog.generation.get() == ui.CLAUDE
+    assert dialog.answer_ocr_route.get() == ui.SAME
+    assert dialog.ocr_connect.instate(["disabled"])
+    opus = SimpleNamespace(model=ui.CLAUDE_MODEL, session=SimpleNamespace(closed=False))
+    sol = SimpleNamespace(model=ui.SOL_MODEL)
+    dialog.plans["main", "claude-plan"] = opus
+    dialog.answer_ocr_route.set(ui.PLAN)
+    assert not dialog.ocr_connect.instate(["disabled"])
+    # Text-only answer imports do not need to connect a second account.
+    assert dialog.options()[1]["answer_ocr_provider"] is None
+    image = tmp_path / "answer.png"
+    image.write_bytes(b"fixture; options validation checks file, no model call")
+    dialog.files["answer"].set(str(image))
+    with pytest.raises(ui.NeedsConnection) as error:
+        dialog.options()
+    assert error.value.role == "answer"
+    dialog.plans["answer", "chatgpt-plan"] = sol
+    opts = dialog.options()[1]
+    assert opts["generate_fn"] is opus and opts["answer_ocr_generate"] is sol
+    assert opts["answer_ocr_model"] == ui.SOL_MODEL and opts["provider"] == "claude-plan"
+    assert "학생 답안 전사" in dialog.details.get() and ui.SOL_MODEL in dialog.details.get()
+    dialog.generation.set("Gemini Neon · API")
+    dialog.close()
+    other = desk.exam.auto_class()
+    assert other.generation.get() == "Gemini Neon · API" and other.answer_ocr_route.get() == ui.PLAN
+
+
+def test_answer_review_switches_student_and_only_edits_selected_page(desk, tmp_path, monkeypatch):
+    dialog = set_files(desk.exam.auto_class(), tmp_path)
+    dialog.last_files = {"answer": tmp_path / "answer.md"}
+    called = []
+    monkeypatch.setattr(ui, "edit_page", lambda dlg, role, page, path: called.append((role, page)))
+    entries = []
+    for first, name in ((1, "가명A"), (3, "가명B")):
+        pages = [
+            {"number": n, "text": f"원문 {name} {n}쪽", "source": "local_text"}
+            for n in (first, first + 1)
+        ]
+        entries.append(
+            {
+                "name": name,
+                "source_documents": [{"pages": pages}],
+                "reviewed_exam": {
+                    "questions": [
+                        {"id": "Q1", "answer": f"{name} 풀이", "answer_pages": [first, first + 1]}
+                    ]
+                },
+            }
+        )
+    dialog.finished({"issues": [], "summary": {}, "workspace": {"students": entries}})
+    pane = dialog.mapping
+    dialog.tabs.select(pane)
+    desk.root.update()
+    assert pane.source.get("1.0", "end").strip().endswith("원문 가명A 1쪽")
+    pane.page.set("2쪽")
+    pane.render()
+    pane.edit.invoke()
+    assert called == [("answer", 2)]
+    pane.student.set("가명B")
+    pane.select_student()
+    assert pane.current_page == 3
+    assert "가명A" not in pane.source.get("1.0", "end")
+    assert pane.answer.get("1.0", "end").strip() == "가명B 풀이"
