@@ -232,16 +232,25 @@ class AutoExamDialog:
         self.policy_choice.bind("<<ComboboxSelected>>", edit_policy)
         ttk.Button(f, text="사용 경로 안내", command=self.manual).grid(row=5, column=2)
 
+        compact_layout = None
+
         def fit_form(event):
-            if event.widget is self.window:
-                compact = event.height < 505
-                shell.configure(padding=(3, 0) if compact else 7)
-                for frame, heading in ((documents, doc_heading), (f, models_heading)):
-                    frame.configure(padding=(3, 0) if compact else (7, 3))
-                    if compact:
-                        heading.grid_remove()
-                    else:
-                        heading.grid()
+            nonlocal compact_layout
+            if event.widget is not self.window:
+                return
+            compact = event.height < 505
+            if compact == compact_layout:
+                return
+            # Aqua emits another Configure when widget padding/grid geometry changes.
+            # Switch density only when crossing the height boundary.
+            compact_layout = compact
+            shell.configure(padding=(3, 0) if compact else 7)
+            for frame, heading in ((documents, doc_heading), (f, models_heading)):
+                frame.configure(padding=(3, 0) if compact else (7, 3))
+                if compact:
+                    heading.grid_remove()
+                else:
+                    heading.grid()
 
         self.window.bind("<Configure>", fit_form, add="+")
 

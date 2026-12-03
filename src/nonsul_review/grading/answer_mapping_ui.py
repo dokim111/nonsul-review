@@ -38,7 +38,7 @@ class AnswerMappingPane(ttk.Frame):
         status_bar.pack(fill="x", pady=(1, 6))
         self.title = ttk.Label(status_bar, text="", style="Summary.TLabel")
         self.title.pack(anchor="w")
-        self.caption = ttk.Label(status_bar, textvariable=self.status, wraplength=600)
+        self.caption = ttk.Label(status_bar, textvariable=self.status, wraplength=470)
         self.caption.pack(anchor="w")
         self.columns = ttk.Panedwindow(self, orient="horizontal")
         self.columns.pack(fill="both", expand=True)
@@ -57,10 +57,6 @@ class AnswerMappingPane(ttk.Frame):
             setattr(self, field, box)
         ttk.Label(self, textvariable=self.route, style="Hint.TLabel", wraplength=550).pack(
             anchor="w", pady=(3, 0)
-        )
-        self.bind(
-            "<Configure>",
-            lambda event: self.caption.configure(wraplength=max(230, event.width - 26)),
         )
 
     def load(self, workspace):
