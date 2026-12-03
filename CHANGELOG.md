@@ -1,5 +1,11 @@
 # Changelog
 
+## Desktop v0.1.4
+
+- Correct fixed-page assignment when a student’s first page shifts after a missing scan. Recheck student PDFs and gradebooks from v0.1.3 for batches with missing pages. Normalize instructor-confirmed student labels, support a class roster and report ambiguous IDs.
+- Prefer a personal plan on first launch. Connect ChatGPT, the official Google Antigravity ACP client, or an instructor-initiated conversation in Claude Desktop via a local MCP companion. Explicitly select developer APIs when needed.
+- Whole-exam grading can use the chosen subscription to propose rubric levels with evidence. Scores are computed locally and no selection probabilities are invented. Jev and Gemini Decisions remain available for probability-based review and experiments.
+
 ## Desktop v0.1.3
 
 - Added one-run class grading from a whole exam and one combined answer scan. Local processing and selected-account vision propose student groups and question boundaries, preserve the original pages and flag uncertain assignments.

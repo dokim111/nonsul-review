@@ -125,3 +125,52 @@ def test_timer_works_from_desk_while_window_is_hidden(tmp_path, monkeypatch):
         assert target.is_file()
     finally:
         root.destroy()
+
+
+def test_optional_stage_durations_do_not_count_wait_as_grader_time(tmp_path):
+    now = [0.0]
+    study = TimeStudy(lambda: now[0])
+    work = Work("R03", TASKS[1], 1, 2)
+    study.start(work, METHODS[1], stage="준비")
+    now[0] = 6
+    study.switch_stage("모델 대기")
+    now[0] = 15
+    study.pause_or_resume()
+    now[0] = 100
+    study.switch_stage("검수")
+    study.pause_or_resume()
+    now[0] = 109
+    study.switch_stage("수정")
+    now[0] = 114
+    study.switch_stage("검수")
+    now[0] = 115
+    study.finish("반환 가능")
+    study.enter_minutes(work, METHODS[0], 1)
+    output = tmp_path / "stages.csv"
+    study.export(output)
+    with output.open(encoding="utf-8-sig", newline="") as stream:
+        timed, manual = list(csv.DictReader(stream))
+    assert timed["실측 작업 시간(초)"] == "21.0"
+    assert timed["모델 대기(초)"] == "9.0"
+    assert timed["작업과 대기 합계(초)"] == "30.0"
+    assert timed["반환 상태"] == "반환 가능"
+    assert [timed[f"{s}(초)"] for s in ("준비", "검수", "수정", "출력")] == [
+        "6.0",
+        "10.0",
+        "5.0",
+        "",
+    ]
+    assert all(manual[f"{s}(초)"] == "" for s in ta_time.STAGES)
+    assert manual["작업과 대기 합계(초)"] == manual["반환 상태"] == ""
+    assert study.comparison(work) == (39, 65)
+
+
+def test_incomplete_work_is_saved_but_does_not_yield_a_savings_claim(tmp_path):
+    study = TimeStudy()
+    work = Work("R04", TASKS[1], 1, 1)
+    study.enter_minutes(work, METHODS[0], 3, ready="반환 가능")
+    study.enter_minutes(work, METHODS[1], 1, ready="작업 미완료")
+    study.export(tmp_path / "unfinished.csv")
+    assert study.comparison(work) is None
+    with (tmp_path / "unfinished.csv").open(encoding="utf-8-sig", newline="") as stream:
+        assert all(not row["회차 절감률(%)"] for row in csv.DictReader(stream))

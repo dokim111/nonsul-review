@@ -32,7 +32,7 @@ DISCOVERY = ISSUER + "/.well-known/openid-configuration"
 DIRECT = "chatgpt.tokens.use.direct"
 SCOPES = "openid profile email offline_access resource.invoke " + DIRECT
 DYNAMIC = "dynamic_agent_client"
-APP_NAME = "Nonsul Grading Desk"
+APP_NAME = "Nonsul Grader"
 
 
 class PlanError(ValueError):

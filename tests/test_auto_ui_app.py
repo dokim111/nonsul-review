@@ -110,7 +110,7 @@ def test_plan_never_falls_back_to_api_and_optional_maximum(desk, tmp_path):
         pass
 
     plan.model = "account-selected"
-    dialog.plans["main"] = plan
+    dialog.plans["main", "chatgpt-plan"] = plan
     dialog.feedback.set(True)
     dialog.default_maximum.set("보류")
     _, opts = dialog.options()
@@ -120,6 +120,95 @@ def test_plan_never_falls_back_to_api_and_optional_maximum(desk, tmp_path):
     dialog.pages.set("0")
     with pytest.raises(ValueError, match="학생당 쪽 수"):
         dialog.options()
+
+
+def test_subscriptions_first_selection_and_provider_specific_connection(
+    desk, tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    # The user can register keys in advance; they do not opt into a billable generation route.
+    desk.keys["anthropic"] = "fixture_only"
+    dialog = set_files(desk.exam.auto_class(), tmp_path)
+    assert dialog.generation.get() == ui.PLAN
+    assert ui.JUDGES[dialog.judge.get()][0] == "jev"
+    calls = []
+
+    def connect(_desk, _parent, provider, done):
+        calls.append(provider)
+        done(SimpleNamespace(model=provider + "-model", session=SimpleNamespace(closed=False)))
+
+    monkeypatch.setattr(ui.plan_connections_ui, "connect_plan", connect)
+    google = next(label for label, p in ui.PLANS.items() if p == "google-plan")
+    dialog.generation.set(google)
+    dialog.connect("main")
+    dialog.judge.set(ui.PLAN_JUDGE)
+    dialog.feedback.set(True)
+    claude = next(label for label, p in ui.PLANS.items() if p == "claude-plan")
+    dialog.feedback_route.set(claude)
+    with pytest.raises(ui.NeedsConnection):
+        dialog.options()
+    dialog.connect("feedback")
+    _, opts = dialog.options()
+    assert calls == ["google-plan", "claude-plan"]
+    assert (opts["provider"], opts["model"], opts["feedback_provider"]) == (
+        "google-plan",
+        "google-plan-model",
+        "claude-plan",
+    )
+    dialog.generation.set(ui.PLAN)
+    with pytest.raises(ui.NeedsConnection):
+        dialog.options()
+    dialog.generation.set("Gemini Neon · API")
+    with pytest.raises(ValueError, match="개인 구독"):
+        dialog.options()
+
+
+def test_class_roster_and_canonical_owner_from_menu(desk, tmp_path, monkeypatch):
+    dialog = set_files(desk.exam.auto_class(), tmp_path)
+    dialog.generation.set("GPT-6.2 Sol · API")
+    dialog.input_settings()
+    roster = tmp_path / "students.csv"
+    roster.write_text("수험번호,이름\nA01,김민수\nA02,김민수", encoding="utf8")
+    dialog.roster.set(str(roster))
+    assert "명단 있음" in dialog.input_summary.get()
+    assert dialog.options()[1]["roster_path"] == roster
+    dialog.input_dialog.destroy()
+    transcript = tmp_path / "transcripts.json"
+    transcript.write_text(
+        json.dumps({"answer": {"pages": [{"number": 1, "text": "Q1\n풀이"}]}}), encoding="utf8"
+    )
+    dialog.last_files = {"answer": tmp_path / "answer.md"}
+    names = ["김민수 · A01", "김민수 · A02"]
+    dialog.finished(
+        {
+            "summary": {},
+            "issues": [{"role": "answer", "page": 1, "reason": "확인"}],
+            "transcripts_path": str(transcript),
+            "run_dir": str(tmp_path),
+            "known_students": names,
+        }
+    )
+    saved = []
+    monkeypatch.setattr(
+        engine, "save_page_override", lambda *args, **kw: saved.append(kw["student"])
+    )
+    dialog.fix_issue()
+    win = next(w for w in dialog.window.winfo_children() if w.winfo_class() == "Toplevel")
+
+    def walk(w):
+        for child in w.winfo_children():
+            yield child
+            yield from walk(child)
+
+    controls = list(walk(win))
+    picker = next(w for w in controls if w.winfo_class() == "TCombobox")
+    assert tuple(picker.cget("values")) == ("", *names, "새 학생 직접 추가…")
+    picker.set(names[1])
+    next(
+        w for w in controls if w.winfo_class() == "TButton" and w.cget("text") == "쪽 수정 저장"
+    ).invoke()
+    assert saved == [names[1]]
 
 
 def test_importing_feedback_shows_evidence_and_records_prior_score(desk, tmp_path, monkeypatch):

@@ -8,6 +8,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 
 from .exam_input import _unreadable
+from .student_list import IdentityIndex, display, split_label
 
 LABEL = re.compile(
     r"(학생\s*이름|이\s*름|성\s*명|학생명|수험\s*번호|응시\s*번호|학번|학생\s*번호)\s*[:：]\s*"
@@ -196,44 +197,169 @@ def _resolve_identities(sheets):
             s.candidates = (s.name,)
 
 
-def _fixed_chunks(sheets, size):
-    """Use a user-supplied sheet size only where every physical page agrees with it."""
+def _match_roster(sheets, roster, original_pages):
+    detected = [s for s in sheets if not s.verified and s.owner and not s.issue]
+    if roster is None:
+        evidence = detected
+        if any(s.verified for s in sheets):
+            # A teacher may enter just a number/name on the only printed identity page.
+            # Keep original identities for alias resolution even when that page is being edited.
+            evidence = [_sheet(dict(p, verified_student=None)) for p in original_pages]
+            _resolve_identities(evidence)
+        records = [
+            dict(zip(("name", "student_id"), split_label(label)))
+            for label in dict.fromkeys(s.owner for s in evidence if s.owner and not s.issue)
+        ]
+        index = IdentityIndex(records)
+    else:
+        index = IdentityIndex(roster)
+    observed_ids = defaultdict(set)
+    for s in detected:
+        if s.name and s.sid:
+            observed_ids[s.name].add(s.sid.casefold())
+    for s in detected:
+        hits, error = index.exact(s.name, s.sid)
+        if not error:
+            label = next(iter(hits))
+            if roster is not None and not index.pairs[label][1] and len(observed_ids[s.name]) > 1:
+                error = "같은 명단 이름에 서로 다른 수험번호가 있습니다. 명단에 번호를 추가하세요."
+            else:
+                s.owner = label
+        if error and (roster is not None or hits):
+            s.issue, s.owner, s.candidates = error, "", tuple(sorted(hits))
+
+    for s in sheets:
+        if not s.verified or s.issue:
+            continue
+        hits, error = index.manual(s.verified)
+        if not error:
+            s.owner = next(iter(hits))
+        elif roster is not None or hits:
+            s.issue, s.owner, s.candidates = error, "", tuple(sorted(hits))
+        else:
+            name, sid = split_label(s.verified)
+            if not sid and re.fullmatch(r"(?=[A-Za-z0-9_.-]*\d)[A-Za-z0-9_.-]+", name):
+                name, sid = "", name
+            s.owner = display(name, sid)
+    fronts = Counter(s.owner for s in sheets if s.owner and s.sid and s.pos == 1 and not s.issue)
+    for s in sheets:
+        if s.owner and not s.verified and fronts[s.owner] > 1:
+            s.issue = (
+                "같은 수험번호로 답안 첫 쪽이 두 번 시작됩니다. 중복 스캔 또는 학생을 확인하세요."
+            )
+            s.candidates, s.owner = (s.owner,), ""
+    return index
+
+
+def _close_id(left, right):
+    return bool(
+        left
+        and right
+        and len(left) == len(right)
+        and len(left) > 1
+        and sum(a != b for a, b in zip(left.casefold(), right.casefold())) == 1
+    )
+
+
+def _mixed_identity(sheets, size):
+    """Flag a near OCR ID only when sheet order independently contradicts that reading."""
+    anchors = [s for s in sheets if s.owner and not s.issue and not s.excluded]
+    counts = Counter(s.sid for s in anchors if s.sid)
+    for i, s in enumerate(anchors):
+        if not i or not s.sid or s.verified or counts[s.sid] != 1:
+            continue
+        before = anchors[i - 1]
+        if not _close_id(s.sid, before.sid):
+            continue
+        after = anchors[i + 1] if i + 1 < len(anchors) else None
+        between = bool(after and after.sid == before.sid)
+        inside_sheet = (
+            s.role == "continuation"
+            and before.total
+            and before.pos
+            and s.n - before.n < before.total - before.pos + 1
+        )
+        inside_fixed = bool(
+            size
+            and (s.n - 1) % size
+            and (s.n - 1) // size == (before.n - 1) // size
+            and s.role != "start"
+        )
+        if between or inside_sheet or inside_fixed:
+            s.candidates = (before.owner, s.owner)
+            s.issue = "한 글자 다른 수험번호가 같은 답안 묶음 안에 나타납니다. 원본에서 학생을 확인하세요."
+            s.owner = ""
+
+
+def _fixed_chunks(sheets, size, *, allow_anonymous):
+    """Stop trusting physical offsets from the first contradiction; retain direct sheet evidence."""
     if size is None:
-        return {}
+        return {}, [], {}, None
     if type(size) is not int or not 1 <= size <= 999:
         raise ValueError("학생당 원본 쪽 수는 1~999 사이의 정수를 입력하세요.")
     chunks = defaultdict(list)
     for s in sheets:
-        index, offset = divmod(s.n - 1, size)
-        # A shifted first page invalidates the assumed alignment of the scan.
-        if not s.issue and (
-            s.pos is not None and s.pos != offset + 1 or s.role == "continuation" and offset == 0
-        ):
-            return {}
-        chunks[index].append(s)
+        chunks[(s.n - 1) // size].append(s)
+    fixed, warnings, incomplete = {}, [], {}
     reserved = {s.owner for s in sheets if s.owner}
-    fixed = {}
+    last = max(chunks, default=-1)
+    unsafe_from = None
+    allow_anonymous = allow_anonymous and not reserved and len(sheets) % size == 0
     for i, chunk in chunks.items():
         owners = {s.owner for s in chunk if s.owner}
+        shifted = len(owners) > 1 or any(
+            (s.pos is not None and s.pos != (s.n - 1) % size + 1)
+            or (s.role == "continuation" and (s.n - 1) % size == 0)
+            or (s.total and s.total != size)
+            or bool(s.issue)
+            for s in chunk
+            if not s.excluded
+        )
+        # An identity appearing partway through a block cannot establish ownership of its front.
         if (
-            len(chunk) != size
-            or len(owners) > 1
-            or any(
-                s.issue or (s.excluded and not s.blank) or (s.total and s.total != size)
-                for s in chunk
+            len(owners) == 1
+            and not chunk[0].owner
+            and any(s.owner and not s.pos for s in chunk[1:])
+        ):
+            shifted = True
+        if shifted and unsafe_from is None:
+            warnings.append(
+                {
+                    "page": chunk[0].n,
+                    "reason": "학생 표시나 쪽 번호가 지정한 장수와 맞지 않습니다. 이 묶음부터 고정 장수 배정을 중단했습니다.",
+                }
             )
+            unsafe_from = chunk[0].n
+        if i == last and len(chunk) != size:
+            warnings.append(
+                {
+                    "page": chunk[0].n,
+                    "reason": f"원본 {len(sheets)}쪽을 학생당 {size}쪽으로 나누면 마지막 묶음은 {len(chunk)}쪽입니다. 누락 또는 장수 차이를 확인하세요.",
+                }
+            )
+            if unsafe_from is None and len(owners) == 1:
+                incomplete[next(iter(owners))] = [
+                    f"마지막 묶음이 {len(chunk)}/{size}쪽입니다. 원본 장수를 확인하세요."
+                ]
+        if (
+            unsafe_from is not None
+            or len(chunk) != size
+            or any(s.excluded and not s.blank for s in chunk)
         ):
             continue
         if owners:
             name = next(iter(owners))
-        else:
+        elif allow_anonymous:
+            # Entirely anonymous, complete scans may use the user-declared physical size.
             name = f"익명 학생 {i + 1:02d}"
             while name in reserved:
                 name += " (임시)"
             reserved.add(name)
+        else:
+            continue
         for s in chunk:
             fixed[s.n] = name
-    return fixed
+    return fixed, warnings, incomplete, unsafe_from
 
 
 def _components(sheets):
@@ -273,7 +399,7 @@ def _components(sheets):
         yield run
 
 
-def assign_automatically(document, pages_per_student=None):
+def assign_automatically(document, pages_per_student=None, roster=None):
     """Return confirmed groups, held pages with reasons, and explicit exclusions in original order."""
     sheets = [_sheet(page) for page in document["pages"]]
     numbers = [s.n for s in sheets]
@@ -281,7 +407,15 @@ def assign_automatically(document, pages_per_student=None):
         raise ValueError("중복되거나 올바르지 않은 원본 쪽 번호가 있습니다.")
     sheets.sort(key=lambda s: s.n)
     _resolve_identities(sheets)
-    fixed = _fixed_chunks(sheets, pages_per_student)
+    if pages_per_student is not None and (
+        type(pages_per_student) is not int or not 1 <= pages_per_student <= 999
+    ):
+        raise ValueError("학생당 원본 쪽 수는 1~999 사이의 정수를 입력하세요.")
+    index = _match_roster(sheets, roster, document["pages"])
+    _mixed_identity(sheets, pages_per_student)
+    fixed, warnings, incomplete, unsafe_from = _fixed_chunks(
+        sheets, pages_per_student, allow_anonymous=roster is None
+    )
     for run in _components(sheets):
         candidates = {s.owner or fixed.get(s.n) for s in run} - {None, ""}
         for s in run:
@@ -296,17 +430,56 @@ def assign_automatically(document, pages_per_student=None):
                     if candidates
                     else "이름·수험번호와 확인 가능한 답안지 연결 단서가 없습니다."
                 )
+    if unsafe_from is not None:
+        affected = {s.owner for s in sheets if s.n >= unsafe_from and s.owner and not s.issue}
+        for s in sheets:
+            if (
+                s.n >= unsafe_from
+                and s.issue
+                and not s.candidates
+                and not (s.name or s.sid or s.verified)
+            ):
+                s.candidates = tuple(sorted(affected))
+        if len(sheets) % pages_per_student:
+            for owner in affected:
+                owned = sum(s.owner == owner and not s.issue for s in sheets)
+                if owned < pages_per_student:
+                    incomplete.setdefault(owner, []).append(
+                        f"학생당 {pages_per_student}쪽 중 {owned}쪽의 귀속만 확인했습니다. 원본 장수를 확인하세요."
+                    )
     groups, unresolved, excluded = {}, [], []
     for s in sheets:
         if s.excluded:
             excluded.append(s.n)
         elif s.issue:
             entry = {"page": s.n, "reason": s.issue}
-            if s.verified:
-                entry["candidate"] = s.verified
-            elif s.candidates:
+            if s.candidates:
                 entry["candidates"] = list(s.candidates)
+            elif s.verified:
+                entry["candidate"] = s.verified
             unresolved.append(entry)
         elif s.owner:
             groups.setdefault(s.owner, []).append(s.n)
-    return {"groups": groups, "unresolved": unresolved, "excluded": excluded}
+    choices = sorted(set(groups) | (set(index.choices) if roster is not None else set()))
+    missing = sorted(set(index.choices) - set(groups)) if roster is not None else []
+    if roster is not None:
+        warnings.extend(
+            {"student": label, "reason": "명단은 있으나 귀속을 확인한 답안이 없습니다."}
+            for label in missing
+        )
+        warnings.extend(
+            {
+                "student": label,
+                "reason": "학생 명단에 중복 이름·수험번호가 있습니다. 명단을 확인하세요.",
+            }
+            for label in sorted(index.blocked)
+        )
+    return {
+        "groups": groups,
+        "unresolved": unresolved,
+        "excluded": excluded,
+        "warnings": warnings,
+        "completion_holds": incomplete,
+        "choices": choices,
+        "missing": missing,
+    }

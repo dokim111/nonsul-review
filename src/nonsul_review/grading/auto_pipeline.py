@@ -14,6 +14,7 @@ from .class_review import review_items, save_gradebook
 from .common import digest
 from .exam_pdf_export import save_student_pdfs
 from .providers import GEN, decision, generate
+from .subscription_grading import PLAN_SERVICES
 
 ROLES = ("paper", "answer", "teacher")
 
@@ -120,7 +121,11 @@ class _Calls:
 
     def generator(self, label, model, fn):
         def run(provider, task, data, image=None):
-            self.count(label)
+            self.count(
+                "구독 등급 제안"
+                if data.get("type") == "subscription_question_grading_v1"
+                else label
+            )
             if image is None:
                 return fn(provider, task, data)
             return fn(provider, task, data, image=image)
@@ -155,6 +160,7 @@ def run_auto_exam(
     feedback_generate=None,
     decision_fn=decision,
     pages_per_student=None,
+    roster_path=None,
     default_maximum=10,
     workers=2,
     on_progress=None,
@@ -165,30 +171,45 @@ def run_auto_exam(
     from .auto_ingest import ingest
     from .auto_workers import auto_grade_class
 
-    if judge not in ("jev", "gemini"):
-        raise ValueError("자동 채점의 판단 모델은 Jev 또는 Gemini Decisions를 선택하세요.")
+    if judge not in ("jev", "gemini", "plan"):
+        raise ValueError("판단 API 또는 개인 구독의 등급 제안을 선택하세요.")
+    if judge == "plan" and provider not in PLAN_SERVICES:
+        raise ValueError("구독 등급 제안을 사용하려면 생성 경로에 개인 구독을 선택하세요.")
     if not paper_path or not answer_path:
         raise ValueError("시험지와 반 전체 답안 파일을 선택하세요.")
     if type(workers) is not int or not 1 <= workers <= 4:
         raise ValueError("대문항 동시 작업 수는 1~4 사이로 설정하세요.")
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
-    judge_model = model or ("jev-latest" if judge == "jev" else "gemini-decision-1")
-    if provider == "chatgpt-plan" and generate_fn is generate:
-        raise ValueError("선택한 ChatGPT 구독 계정을 먼저 연결하세요.")
+    if provider in PLAN_SERVICES and generate_fn is generate:
+        raise ValueError("선택한 구독 계정을 먼저 연결하세요.")
     if (
-        feedback_provider == "chatgpt-plan"
+        feedback_provider in PLAN_SERVICES
         and feedback_generate is None
-        and provider != "chatgpt-plan"
+        and provider != feedback_provider
     ):
         raise ValueError("피드백에 사용할 구독 모델을 먼저 연결하세요.")
     if feedback_generate is None:
         feedback_generate = generate_fn if feedback_provider == provider else generate
-    if feedback_provider == "chatgpt-plan" and feedback_generate is generate:
+    if feedback_provider in PLAN_SERVICES and feedback_generate is generate:
         raise ValueError("피드백 구독 계정을 먼저 연결하세요.")
     paths = dict(zip(ROLES, (paper_path, answer_path, guide_path)))
     files = {k: _file_hash(v) for k, v in paths.items()}
+    student_list = None
+    if roster_path is not None:
+        from .student_list import read_student_list
+
+        files["roster"] = _file_hash(roster_path)
+        student_list = read_student_list(roster_path)
+        if _file_hash(roster_path) != files["roster"]:
+            raise ValueError("읽는 동안 학생 명단이 변경되었습니다. 다시 실행하세요.")
     gen_model = gen_model or getattr(generate_fn, "model", None) or GEN.get(provider)
+    if judge == "plan":
+        if not gen_model or model not in (None, gen_model):
+            raise ValueError("등급을 제안할 구독 모델을 다시 확인하세요.")
+        judge_model = gen_model
+    else:
+        judge_model = model or ("jev-latest" if judge == "jev" else "gemini-decision-1")
     feedback_model = (
         feedback_model or getattr(feedback_generate, "model", None) or GEN.get(feedback_provider)
     )
@@ -242,6 +263,7 @@ def run_auto_exam(
             model=gen_model,
             generate_fn=rubric_call,
             pages_per_student=pages_per_student,
+            roster=student_list,
             default_maximum=default_maximum,
             on_progress=notify,
             cancelled=cancelled,
@@ -319,6 +341,7 @@ def run_auto_exam(
                 workspace = {
                     "schema_version": 1,
                     "type": "whole_exam_workspace",
+                    "roster_verification": 2,
                     "input_paper": prepared["paper"],
                     "input_teacher": prepared["teacher"],
                     "source_documents": {
@@ -373,6 +396,7 @@ def run_auto_exam(
         notify(f"완료 · 총점 {summary['complete']}명 · 확인할 항목 {len(issues)}건")
         return {
             "run_dir": str(root),
+            "known_students": prepared.get("student_choices", list(exams)),
             "workspace_path": str(workspace_path) if workspace_path else None,
             "workspace": workspace,
             "rubric_path": str(dest / "문항별_채점기준.md"),

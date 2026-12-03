@@ -14,7 +14,10 @@ tk = pytest.importorskip("tkinter")
 from nonsul_review.grading import app, auto_ui  # noqa: E402
 
 
-def test_one_click_class_reuses_rubrics_and_only_resumes_changed_student(tmp_path, monkeypatch):
+@pytest.mark.parametrize("judge", ["jev", "plan"])
+def test_one_click_class_reuses_rubrics_and_only_resumes_changed_student(
+    tmp_path, monkeypatch, judge
+):
     import pypdfium2 as pdfium
 
     try:
@@ -25,7 +28,8 @@ def test_one_click_class_reuses_rubrics_and_only_resumes_changed_student(tmp_pat
         raise
     try:
         desk = app.GradingDesk(root)
-        desk.keys.update(jev="fixture", openai="fixture")
+        if judge == "jev":
+            desk.keys.update(jev="fixture", openai="fixture")
         paper = tmp_path / "paper.md"
         paper.write_text("\n".join(f"Q{i} (3점)\n설명 {i}" for i in (1, 2, 3)), encoding="utf8")
         source = tmp_path / "answers.pdf"
@@ -82,6 +86,20 @@ def test_one_click_class_reuses_rubrics_and_only_resumes_changed_student(tmp_pat
                         }
                     ],
                 }, {}
+            if packet.get("type") == "subscription_question_grading_v1":
+                assert judge == "plan" and provider == "google-plan"
+                calls["grade"] += 1
+                return {
+                    "request_id": packet["request_id"],
+                    "items": {
+                        "R1": {"level": "full", "evidence": next(iter(packet["answer_blocks"]))}
+                    },
+                }, {
+                    "provider": provider,
+                    "route": "google-antigravity-subscription",
+                    "requested_model": "test-plan-model",
+                    "response_model": None,
+                }
             calls["feedback"] += 1
             block, quote = next(iter(packet["answer_blocks"].items()))
             return {
@@ -91,7 +109,7 @@ def test_one_click_class_reuses_rubrics_and_only_resumes_changed_student(tmp_pat
             }, {}
 
         def decide(provider, model, state, questions):
-            assert provider == "jev" and model == "jev-latest"
+            assert judge == "jev" and provider == "jev" and model == "jev-latest"
             calls["grade"] += 1
             selected = next(iter(state["answer_blocks"]))
             answers = {}
@@ -122,8 +140,19 @@ def test_one_click_class_reuses_rubrics_and_only_resumes_changed_student(tmp_pat
         ui = auto_ui.open_auto_exam(desk.exam)
         for key, path in (("paper", paper), ("answer", source), ("output", tmp_path / "output")):
             ui.files[key].set(str(path))
-        ui.judge.set(next(k for k, pair in auto_ui.JUDGES.items() if pair[0] == "jev"))
-        ui.generation.set(next(k for k, code in auto_ui.ROUTES.items() if code == "openai"))
+        ui.judge.set(next(k for k, pair in auto_ui.JUDGES.items() if pair[0] == judge))
+        gen = "google-plan" if judge == "plan" else "openai"
+        ui.generation.set(next(k for k, code in auto_ui.ROUTES.items() if code == gen))
+        if judge == "plan":
+
+            def subscription(*args, **kwargs):
+                return generate(*args, **kwargs)
+
+            subscription.model = "test-plan-model"
+            ui.plans[("main", "google-plan")] = subscription
+            monkeypatch.setattr(
+                desk, "accounts", lambda *_a: pytest.fail("unrequested developer key")
+            )
         ui.pages.set("4")
         ui.feedback.set(True)
 
@@ -133,7 +162,7 @@ def test_one_click_class_reuses_rubrics_and_only_resumes_changed_student(tmp_pat
             while (ui.running or desk.busy) and time.monotonic() < deadline:
                 root.update()
                 time.sleep(0.01)
-            assert not ui.running and ui.result
+            assert not ui.running and ui.result, ui.stage.get()
             return ui.result
 
         first = submit()
@@ -142,6 +171,10 @@ def test_one_click_class_reuses_rubrics_and_only_resumes_changed_student(tmp_pat
         assert first["summary"]["complete"] == 2
         assert all(not i.get("student", "").endswith(("A01", "B02")) for i in first["issues"])
         snap = read_workspace(first["workspace_path"])
+        if judge == "plan":
+            result = snap["students"][0]["result"]
+            assert result["subscription_source"] == "automatic_subscription"
+            assert result["questions"][0]["score"]["items"][0]["raw_probability"] is None
         scores = {s["name"][-3:]: s["result"]["total"] for s in snap["students"]}
         assert scores == {"A01": 9, "B02": 9, "C03": None}
         with Path(first["csv_path"]).open(encoding="utf-8-sig") as f:
