@@ -185,7 +185,9 @@ class GradingDesk:
         workflow_bar = ttk.Frame(result)
         workflow_bar.pack(side="bottom", before=outputs, fill="x", pady=3)
         self.button(workflow_bar, "첨삭 비교·반환", self.open_feedback_review, primary=True)
-        ttk.Label(workflow_bar, text="단독 초안 · 교차 검토 · 선택한 문안 저장").pack(side="left", padx=4)
+        ttk.Label(workflow_bar, text="단독 초안 · 교차 검토 · 선택한 문안 저장").pack(
+            side="left", padx=4
+        )
         self.button(outputs, "학생 피드백", self.generate_feedback)
         self.button(outputs, "첨삭 상담", self.single.consultation)
         self.button(outputs, "결과 JSON 저장", self.export)
@@ -313,10 +315,17 @@ class GradingDesk:
             self.set_score(None)
 
     def set_score(self, score):
+        same_source = (
+            score
+            and self.score
+            and score.get("rubric_hash") == self.score.get("rubric_hash")
+            and score.get("answer_hash") == self.score.get("answer_hash")
+        )
         self.score = score
         self.answer_binding = self.text("answer") if score else None
-        self.feedback = None
-        self.feedback_review = None
+        if not same_source:
+            self.feedback = None
+            self.feedback_review = None
         self.edits = {}
         self.render()
 
@@ -588,13 +597,26 @@ class GradingDesk:
         rubric, answer, score = self.rubric, self.text("answer"), self.score
 
         def current():
-            return (self.score is score and self.rubric is rubric and not self.edits
-                    and self.text("answer") == answer and self.signature() == self.binding)
+            return (
+                self.score is score
+                and self.rubric is rubric
+                and not self.edits
+                and self.text("answer") == answer
+                and self.signature() == self.binding
+            )
 
         return open_feedback_review(
-            self, rubric, answer, score, self.feedback_review, self.feedback,
-            current=current, save=lambda bundle: setattr(self, "feedback_review", bundle),
-            caption="한 답안", case_key=digest([rubric, answer]), roster_names=(),
+            self,
+            rubric,
+            answer,
+            score,
+            self.feedback_review,
+            self.feedback,
+            current=current,
+            save=lambda bundle: setattr(self, "feedback_review", bundle),
+            caption="한 답안",
+            case_key=digest([rubric, answer]),
+            roster_names=(),
         )
 
     def generate_feedback(self):

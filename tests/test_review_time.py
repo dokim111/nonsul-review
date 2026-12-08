@@ -125,3 +125,28 @@ def test_invalid_machine_time_and_route_are_rejected(workspace):
     with pytest.raises(ValueError):
         review.set_context("x", "=something")
     review.close()
+
+
+def test_later_edit_keeps_human_work_separate_and_links_same_generation(workspace, tmp_path):
+    ticks, create = workspace
+    review = create()
+    for revision, duration in [("first", 4), ("teacher-edit", 2)]:
+        review.set_context(
+            "same-answer",
+            "opus-sol",
+            revision=revision,
+            machine_seconds=5,
+            machine_revision="same-completed-pipeline",
+        )
+        review.start()
+        ticks[0] += duration
+        review.mark_returnable()
+    target = tmp_path / "edits.csv"
+    review.export(target)
+    with target.open(encoding="utf-8-sig", newline="") as stream:
+        versions = [r for r in csv.DictReader(stream) if r["경로"] == "opus-sol"]
+    assert len({r["익명 결과 버전"] for r in versions}) == 2
+    assert len({r["익명 생성 기록"] for r in versions}) == 1
+    assert all(r["익명 생성 기록"] and r["모델 처리(초)"] == "5.0" for r in versions)
+    assert sorted(float(r["강사 검수(초)"]) for r in versions) == [2, 4]
+    review.close()

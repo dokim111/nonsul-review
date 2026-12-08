@@ -326,3 +326,28 @@ def test_explicit_appendix_numbers_do_not_hide_plain_numbered_main_questions():
     assert "<1> 별도 연습" in exam["excluded"]["paper"]
     standalone = prepare_exam("연습문제\n문제 1 (4점)\n채점할 문항", "답안")
     assert standalone["questions"][0]["maximum"] == 4
+
+
+def test_auto_page_hold_survives_standard_regrade_and_result_restore():
+    from nonsul_review.grading.exam_workspace import check_result
+
+    exam, previous = demo_exam()
+    exam["questions"][0]["auto_hold_reasons"] = ["2쪽 백지 후보입니다. 원본을 확인하세요."]
+    # An earlier full score for a partly transcribed answer cannot resolve a new page hold.
+    with pytest.raises(ValueError):
+        check_result(previous, exam)
+    with pytest.raises(ValueError, match="Q1 원본 검토.*2쪽"):
+        exam_cost(exam, "fixture", None, "", {})
+    with pytest.raises(ValueError, match="Q1 원본 검토.*2쪽"):
+        grade_exam_class(
+            {"가상 학생": exam},
+            "fixture",
+            None,
+            "",
+            {},
+            call=lambda *_: pytest.fail("unreviewed page sent to judge"),
+        )
+
+    exam["questions"][0]["auto_hold_reasons"] = []
+    check_result(previous, exam)
+    assert grade_exam(exam, "fixture", None, "", {}, call=decide)["complete"]

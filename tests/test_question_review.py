@@ -126,6 +126,10 @@ def test_open_from_class_queue_even_without_warnings_and_switch_question():
         picker = next(
             w for w in descendants(win) if isinstance(w, ttk.Combobox) and "Q2" in w.cget("values")
         )
+        version = next(
+            w for w in descendants(win) if isinstance(w, ttk.Combobox) and w is not picker
+        )
+        assert version.current() == 0 and "기준" in version.get()
         picker.set("Q2")
         picker.event_generate("<<ComboboxSelected>>")
         root.update()

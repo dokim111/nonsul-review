@@ -22,6 +22,12 @@ def test_tk_toolbar_freezes_only_the_confirmed_result(tmp_path):
         root.update()
         bar.toggle.invoke()
         assert bar.clock.running
+        source = tk.Toplevel(root)
+        bar.include_window(source)
+        source.update()
+        source.focus_force()
+        root.update()
+        assert bar.clock.running
         other = tk.Toplevel(root)
         other.update()
         other.focus_force()

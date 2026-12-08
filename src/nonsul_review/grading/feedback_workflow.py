@@ -17,6 +17,7 @@ FAMILIES = {
     "google-plan": "gemini",
 }
 SCHEMA = "feedback-workflow-v1"
+OFFLINE_EXAMPLE_ROUTE = "offline-fixed-example"
 COMMENT_FIELDS = {"criterion_id", "block_id", "quote", "text"}
 REPLY_FIELDS = {
     "request_id",
@@ -172,6 +173,54 @@ def new_workflow(rubric, answer, score, *, existing=None, roster_names=()):
     return state
 
 
+def is_offline_example(state):
+    return any(
+        row.get("generation", {}).get("route") == OFFLINE_EXAMPLE_ROUTE
+        for row in state.get("stages", [])
+    )
+
+
+def demo_apple_feedback(rubric, answer, score):
+    """Two author-written comments on the bundled apple exercise, with no model invocation."""
+    if (
+        not score.get("is_demo")
+        or score.get("provider") != "fixture"
+        or answer != "300×3=900원이 든다."
+    ):
+        raise ValueError("이 예시 문안은 내장된 첫 문항에서만 사용합니다.")
+    state = new_workflow(rubric, answer, score)
+    for stage, role, text, reason in (
+        (
+            1,
+            "anthropic",
+            "한 개 가격에 개수를 곱해 총액 900원을 바르게 구했습니다. 다음에는 답에 금액 단위를 덧붙여 보세요.",
+            "고정 예시 초안은 곱셈을 인정하고 단위 확인을 제안합니다.",
+        ),
+        (
+            2,
+            "openai",
+            "300원씩 세 개를 사므로 식과 총액 900원이 모두 맞습니다. 같은 가격으로 네 개를 산다면 식에서 어느 수가 바뀔까요?",
+            "원문에 이미 ‘원’이 있어 단위를 덧붙이라는 조언을 지우고 수량을 바꾸는 질문으로 수정했습니다.",
+        ),
+    ):
+        comments = [
+            {"criterion_id": "R1", "block_id": "b001", "quote": "300×3=900원", "text": text}
+        ]
+        # Provider keys identify the example roles. No actual model was requested or observed.
+        meta = {
+            "provider": role,
+            "route": OFFLINE_EXAMPLE_ROUTE,
+            "requested_model": None,
+            "response_model": None,
+        }
+        state["stages"].append(
+            _entry(
+                stage, comments, "draft" if stage == 1 else "revise", reason, False, "", meta, None
+            )
+        )
+    return validate_workflow(state, rubric, answer, score)
+
+
 def _model_key(model):
     # The official Claude client can let the user select an undisclosed model.
     if not isinstance(model, str) or model == HOST_SELECTION:
@@ -238,6 +287,8 @@ def run_stage(state, rubric, answer, score, stage, provider, *, generate_fn=None
         )
     )
     validate_workflow(state, rubric, answer, score, roster_names=names)
+    if is_offline_example(state):
+        raise ValueError("이 문항은 고정 예시 두 문안을 비교하는 오프라인 연습입니다.")
     snapshot = deepcopy(state)
     stages = snapshot["stages"]
     if type(stage) is not int or stage not in STAGE_INSTRUCTIONS or stage != len(stages) + 1:

@@ -42,6 +42,10 @@ class ReviewClock:
                 human REAL, machine REAL, ready INTEGER NOT NULL DEFAULT 0,
                 owner TEXT, lease_until REAL, PRIMARY KEY (answer, route, version)
             );
+            CREATE TABLE IF NOT EXISTS machine_snapshots(
+                answer TEXT, route TEXT, version TEXT, generation TEXT NOT NULL,
+                PRIMARY KEY (answer,route,version)
+            );
             """
         )
         self.salt = self.db.execute("SELECT salt FROM settings WHERE id=1").fetchone()[0]
@@ -49,7 +53,9 @@ class ReviewClock:
     def _token(self, kind, source):
         return hmac.new(self.salt, f"{kind}|{source}".encode(), hashlib.sha256).hexdigest()[:32]
 
-    def set_context(self, case_key, route, *, revision="", machine_seconds=None):
+    def set_context(
+        self, case_key, route, *, revision="", machine_seconds=None, machine_revision=None
+    ):
         if not case_key or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_./>+ -]{0,79}", route):
             raise ValueError("검수할 답안과 경로를 확인하세요.")
         if machine_seconds is not None and (
@@ -66,6 +72,11 @@ class ReviewClock:
                    WHERE reviews.ready=0 AND reviews.machine IS NULL""",
                 (*key, machine_seconds),
             )
+            if machine_revision and machine_seconds is not None:
+                self.db.execute(
+                    "INSERT OR IGNORE INTO machine_snapshots VALUES(?,?,?,?)",
+                    (*key, self._token("generation", machine_revision)),
+                )
         self.key = key
 
     def record(self):
@@ -157,10 +168,19 @@ class ReviewClock:
         stream = io.StringIO(newline="")
         writer = csv.writer(stream)
         writer.writerow(
-            ["익명 답안", "경로", "익명 결과 버전", "모델 처리(초)", "강사 검수(초)", "반환 상태"]
+            [
+                "익명 답안",
+                "경로",
+                "익명 결과 버전",
+                "익명 생성 기록",
+                "모델 처리(초)",
+                "강사 검수(초)",
+                "반환 상태",
+            ]
         )
         for row in self.db.execute(
-            """SELECT * FROM reviews WHERE human IS NOT NULL OR machine IS NOT NULL OR ready=1
+            """SELECT reviews.*, generation FROM reviews LEFT JOIN machine_snapshots USING(answer,route,version)
+               WHERE human IS NOT NULL OR machine IS NOT NULL OR ready=1
                ORDER BY answer,route,version"""
         ):
 
@@ -172,6 +192,7 @@ class ReviewClock:
                     row["answer"],
                     row["route"],
                     row["version"],
+                    row["generation"],
                     seconds("machine"),
                     seconds("human"),
                     "반환 가능" if row["ready"] else "미확정",

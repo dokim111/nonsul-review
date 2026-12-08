@@ -240,6 +240,13 @@ def _prepared(exam, generator, cache):
         if not key or key in seen:
             raise ValueError("대문항 번호가 없거나 중복됩니다.")
         seen.add(key)
+        reasons = question.get("auto_hold_reasons", [])
+        if not isinstance(reasons, list) or not all(
+            isinstance(r, str) and r.strip() for r in reasons
+        ):
+            raise ValueError(f"{key}의 원본 검토 사유를 확인하세요.")
+        if reasons:
+            raise ValueError(f"{key} 원본 검토 필요 · " + " / ".join(reasons))
         maximum = question.get("maximum")
         if maximum is None or num(maximum) <= 0:
             raise ValueError(f"{key}의 만점을 확인하세요.")
@@ -531,4 +538,12 @@ def demo_exam():
     result["is_demo"] = True
     for row in result["questions"]:
         row["score"]["is_demo"] = True
+    from .feedback_workflow import demo_apple_feedback
+
+    example = result["questions"][0]
+    example["feedback_review"] = {
+        "workflow": demo_apple_feedback(example["rubric"], example["answer"], example["score"]),
+        "adopted_stage": None,
+        "approval_id": None,
+    }
     return exam, result

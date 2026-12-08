@@ -3,6 +3,7 @@
 ## Desktop v0.1.7
 
 - Open feedback review for a single graded answer or a student’s question in a saved class. Keep the first draft, optional cross-model review and optional third pass alongside the original scoring decision. Instructors select the text to return.
+- Inspect warnings by question and rubric version with the original marking instructions and all submissions for the question. Show held, blank, failed and probability-free records separately.
 - Track active instructor review time separately from model calls. Export local timing records for comparisons across review routes.
 - Keep model-reported blank pages in the source-review queue until an instructor checks the original.
 

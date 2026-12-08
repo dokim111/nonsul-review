@@ -20,14 +20,31 @@ class ReviewTimeBar(ttk.Frame):
         self.toggle.pack(side="left")
         ttk.Button(self, text="검수시간 CSV", command=self._export).pack(side="left", padx=3)
         self.set_context(case_key, route)
-        self.bindings = []
+        self.bindings = {}
         self.focus_check = None
-        for pattern in ("<KeyPress>", "<ButtonPress>", "<MouseWheel>", "<Motion>"):
-            self.bindings.append((pattern, self.top.bind(pattern, self._activity, add="+")))
-        self.bindings.append(("<FocusOut>", self.top.bind("<FocusOut>", self._left, add="+")))
-        self.bindings.append(("<Unmap>", self.top.bind("<Unmap>", self._unmapped, add="+")))
+        self.include_window(self.top)
         self.bind("<Destroy>", self._destroyed, add="+")
         self.callback = self.after(2000, self._tick)
+
+    def include_window(self, window):
+        """Count interaction with a source-reading window for this same answer."""
+        if window in self.bindings:
+            return
+        bindings = []
+        self.bindings[window] = bindings
+        for pattern in ("<KeyPress>", "<ButtonPress>", "<MouseWheel>", "<Motion>"):
+            bindings.append((pattern, window.bind(pattern, self._activity, add="+")))
+        bindings.append(("<FocusOut>", window.bind("<FocusOut>", self._left, add="+")))
+        if window == self.top:
+            bindings.append(("<Unmap>", window.bind("<Unmap>", self._unmapped, add="+")))
+        else:
+
+            def remove(event):
+                if event.widget == window:
+                    self.bindings.pop(window, None)
+                    self._left(event)
+
+            bindings.append(("<Destroy>", window.bind("<Destroy>", remove, add="+")))
 
     def _activity(self, _event):
         self.clock.activity()
@@ -45,7 +62,9 @@ class ReviewTimeBar(ttk.Frame):
     def _check_focus(self):
         self.focus_check = None
         focused = self.top.focus_displayof()
-        if self.clock.running and (focused is None or focused.winfo_toplevel() != self.top):
+        if self.clock.running and (
+            focused is None or focused.winfo_toplevel() not in self.bindings
+        ):
             self.clock.pause()
             self._sync()
 
@@ -92,8 +111,16 @@ class ReviewTimeBar(ttk.Frame):
             except (OSError, ValueError, sqlite3.Error) as exc:
                 messagebox.showerror("저장 실패", str(exc), parent=self)
 
-    def set_context(self, case_key, route, *, revision="", machine_seconds=None):
-        self.clock.set_context(case_key, route, revision=revision, machine_seconds=machine_seconds)
+    def set_context(
+        self, case_key, route, *, revision="", machine_seconds=None, machine_revision=None
+    ):
+        self.clock.set_context(
+            case_key,
+            route,
+            revision=revision,
+            machine_seconds=machine_seconds,
+            machine_revision=machine_revision,
+        )
         self._sync()
 
     def set_busy(self, busy):
@@ -109,6 +136,8 @@ class ReviewTimeBar(ttk.Frame):
             self.after_cancel(self.callback)
             if self.focus_check is not None:
                 self.after_cancel(self.focus_check)
-            for pattern, binding in self.bindings:
-                self.top.unbind(pattern, binding)
+            for window, bindings in self.bindings.items():
+                for pattern, binding in bindings:
+                    window.unbind(pattern, binding)
+            self.bindings.clear()
             self.clock.close()

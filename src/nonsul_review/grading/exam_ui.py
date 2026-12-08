@@ -1012,7 +1012,9 @@ class ExamWorkspace:
         self.draw_questions()
         self.draw_scores()
         self.phase.select(2)
-        self.desk.status.set("두 문항의 기록을 재생했습니다. 외부 API 호출 0회.")
+        self.desk.status.set(
+            "두 문항의 기록을 재생했습니다. 1번을 선택하고 ‘선택 문항 첨삭·반환’을 누르면 모의 문안 두 개를 비교할 수 있습니다. 외부 API 호출 0회."
+        )
 
     def draw_scores(self):
         self.grades.delete(*self.grades.get_children())
@@ -1144,16 +1146,27 @@ class ExamWorkspace:
         if self.edits.get(student, {}).get(qid):
             raise ValueError("수정 중인 점수를 확정한 뒤 이 문항의 첨삭을 여세요.")
         score = row["score"]
+
         def current():
-            return (self.active == student and self.signature() == self.binding
-                    and any(q is row for q in self.results.get(student, {}).get("questions", []))
-                    and row.get("score") is score and not self.edits.get(student, {}).get(qid))
+            return (
+                self.active == student
+                and self.signature() == self.binding
+                and any(q is row for q in self.results.get(student, {}).get("questions", []))
+                and row.get("score") is score
+                and not self.edits.get(student, {}).get(qid)
+            )
 
         return open_feedback_review(
-            self.desk, row["rubric"], row["answer"], score, row.get("feedback_review"),
-            row.get("feedback"), current=current,
+            self.desk,
+            row["rubric"],
+            row["answer"],
+            score,
+            row.get("feedback_review"),
+            row.get("feedback"),
+            current=current,
             save=lambda bundle: row.update(feedback_review=bundle),
-            caption=f"{student} · {qid}", case_key=digest([student, qid, row["problem"], row["answer"]]),
+            caption=f"{student} · {qid}",
+            case_key=digest([student, qid, row["problem"], row["answer"]]),
             roster_names=tuple(self.students),
         )
 
