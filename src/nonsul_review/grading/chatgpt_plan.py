@@ -63,6 +63,8 @@ def receive(stream):
                 if not isinstance(text, str):
                     raise PlanError("구독 응답 텍스트 형식이 올바르지 않습니다.")
                 pieces.append(text)
+            elif typ in ("response.refusal.delta", "response.refusal.done"):
+                raise PlanError("구독 모델이 응답을 거절했습니다.")
             elif typ in ("response.failed", "response.incomplete", "error"):
                 error = response.get("error") or record.get("error") or {}
                 code = error.get("code") if isinstance(error, dict) else None
@@ -70,11 +72,13 @@ def receive(stream):
             elif typ == "response.completed":
                 if response.get("status", "completed") != "completed":
                     raise PlanError("구독 응답이 완성되지 않았습니다.")
+                content = [c for m in response.get("output", []) for c in m.get("content", [])]
+                if any(c.get("type") == "refusal" for c in content):
+                    raise PlanError("구독 모델이 응답을 거절했습니다.")
                 if not pieces:
                     pieces.extend(
                         c["text"]
-                        for m in response.get("output", [])
-                        for c in m.get("content", [])
+                        for c in content
                         if c.get("type") == "output_text" and isinstance(c.get("text"), str)
                     )
                 return "".join(pieces), response.get("model")

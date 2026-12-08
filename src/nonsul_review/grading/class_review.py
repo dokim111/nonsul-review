@@ -2,6 +2,7 @@
 
 import csv
 import os
+import sqlite3
 import tempfile
 import tkinter as tk
 from pathlib import Path
@@ -118,6 +119,34 @@ def open_class_review(exam):
     buttons = ttk.Frame(panel)
     buttons.pack(fill="x", pady=(8, 0))
 
+    def save_pilot_schedule():
+        from .review_pilot import save_route_schedule
+
+        path = filedialog.asksaveasfilename(
+            parent=win,
+            title="학생 이름이 포함된 검수 경로 사전 배정표 저장",
+            defaultextension=".csv",
+            filetypes=[("CSV", "*.csv")],
+            initialfile="검수_사전배정.csv",
+        )
+        if not path:
+            return
+        storage = getattr(
+            exam.desk, "review_time_storage", Path.home() / ".nonsul-review" / "review-time.sqlite3"
+        )
+        try:
+            n = save_route_schedule(path, exam.results, storage, include_third=third.get())
+        except (ValueError, OSError, sqlite3.Error) as error:
+            messagebox.showerror("사전 배정표 저장", str(error), parent=win)
+            return
+        exam.desk.status.set(f"문항별 검수 경로 {n}자리를 {Path(path).name}에 저장했습니다.")
+
+    pilot = ttk.Frame(panel)
+    pilot.pack(fill="x", pady=(5, 0))
+    ttk.Button(pilot, text="검수 경로 사전 배정표", command=save_pilot_schedule).pack(side="left")
+    third = tk.BooleanVar(pilot, value=False)
+    ttk.Checkbutton(pilot, text="3단계도 비교", variable=third).pack(side="left", padx=5)
+
     def inspect():
         picked = table.selection()
         if not picked:
@@ -138,6 +167,47 @@ def open_class_review(exam):
         picked = table.selection()
         qid = rows[int(picked[0])][1] if picked else None
         open_question_review(win, exam.exams, exam.results, qid)
+
+    def export_returns():
+        from .student_pdf import MissingGlyphError, save_return_pdfs
+
+        if any(exam.edits.values()):
+            messagebox.showinfo(
+                "학생 반환용 PDF", "수정 중인 점수를 확정하거나 취소한 뒤 저장하세요.", parent=win
+            )
+            return
+        destination = filedialog.askdirectory(parent=win, title="학생 반환용 PDF를 저장할 폴더")
+        if not destination:
+            return
+        font = None
+        while True:
+            try:
+                folder = save_return_pdfs(destination, exam.exams, exam.results, font_path=font)
+            except MissingGlyphError as error:
+                if not messagebox.askyesno(
+                    "다른 글꼴 선택", f"{error}\n글꼴을 선택할까요?", parent=win
+                ):
+                    return
+                font = filedialog.askopenfilename(
+                    parent=win,
+                    title="인쇄에 사용할 TrueType 글꼴",
+                    filetypes=[("TrueType", "*.ttf")],
+                )
+                if not font:
+                    return
+            except (OSError, ValueError) as error:
+                messagebox.showerror("학생 반환용 PDF", str(error), parent=win)
+                return
+            else:
+                exam.desk.status.set(
+                    f"학생 반환용 PDF {len(exam.exams)}개를 {folder}에 저장했습니다."
+                )
+                messagebox.showinfo(
+                    "학생 반환용 PDF",
+                    f"{len(exam.exams)}명의 파일을 저장했습니다.\n{folder}",
+                    parent=win,
+                )
+                return
 
     def export():
         if any(exam.edits.values()):
@@ -170,4 +240,7 @@ def open_class_review(exam):
     table.bind("<Double-1>", lambda _event: inspect())
     table.bind("<Return>", lambda _event: inspect())
     ttk.Button(buttons, text="문항별 기준 점검", command=inspect_question).pack(side="left", padx=5)
+    ttk.Button(buttons, text="학생 반환용 PDF 저장", command=export_returns).pack(
+        side="right", padx=4
+    )
     ttk.Button(buttons, text="반 성적표 CSV 저장", command=export).pack(side="right")

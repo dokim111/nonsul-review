@@ -213,6 +213,27 @@ def test_partial_or_error_stream_never_becomes_a_grade(lines):
         plan.receive(io.BytesIO(lines))
 
 
+@pytest.mark.parametrize(
+    "end",
+    [
+        {"type": "response.refusal.delta", "delta": "Declined"},
+        {"type": "response.refusal.done", "refusal": "Declined"},
+        {
+            "type": "response.completed",
+            "response": {
+                "status": "completed",
+                "output": [{"content": [{"type": "refusal", "refusal": "Declined"}]}],
+            },
+        },
+    ],
+)
+def test_refusal_after_output_text_is_never_accepted_as_a_completed_response(end):
+    events = [{"type": "response.output_text.delta", "delta": "{}"}, end]
+    stream = io.BytesIO("".join("data: " + json.dumps(e) + "\n\n" for e in events).encode())
+    with pytest.raises(auth.PlanError, match="거절"):
+        plan.receive(stream)
+
+
 def test_rotation_and_account_session_isolation(monkeypatch):
     s = auth.Session("one", "sub1", "s1", GRANT)
     second = auth.Session("two", "sub2", "s2", {**GRANT, "access_token": "second"})

@@ -9,10 +9,10 @@ from .common import digest
 from .generation_preferences import DEFAULT_PLAN
 from .providers import GEN, generate
 
-PREFERRED = "ChatGPT · GPT-6.2 Sol 권장"
+PREFERRED = "ChatGPT · GPT-6.2 Sol 기본"
 ROUTES = {
     PREFERRED: DEFAULT_PLAN,
-    "Claude Desktop · Opus 5.5 권장": "claude-plan",
+    "Claude Desktop · Opus 5.5 기본": "claude-plan",
     "Google AI 개인 구독": "google-plan",
     "GPT-6.2 Sol · API": "openai",
     "Claude Opus 5.5 · API": "anthropic",

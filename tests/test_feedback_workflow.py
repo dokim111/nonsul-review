@@ -129,9 +129,9 @@ def test_preflight_blocks_unconnected_plans_skipped_steps_and_stale_context():
         invoke(state, (inputs[0], inputs[1], changed), sol, "openai")
     assert not sol.calls
     state = invoke(state, inputs, sol, "openai")
-    with pytest.raises(ValueError):
-        invoke(state, inputs, sol, "openai")
-    assert len(sol.calls) == 1
+    third = invoke(state, inputs, sol, "openai")
+    assert third["stages"][2]["requested_model"] == sol.model
+    assert len(sol.calls) == 2
 
 
 @pytest.mark.parametrize("single", [False, True])
@@ -204,7 +204,8 @@ def test_wrong_provider_receipt_fails_and_keeps_no_content():
     assert not state["stages"]
 
 
-def test_two_distinct_models_on_one_api_then_return_to_original_model():
+@pytest.mark.parametrize("third_model", ["first", "second", "third"])
+def test_cross_review_then_select_any_third_model_on_one_api(third_model):
     inputs = replay_example()
     a = LocalGenerator("openai", "first")
     b = LocalGenerator("openai", "second")
@@ -212,10 +213,11 @@ def test_two_distinct_models_on_one_api_then_return_to_original_model():
     with pytest.raises(ValueError, match="다른 모델"):
         invoke(first, inputs, a, "openai")
     second = invoke(first, inputs, b, "openai")
-    with pytest.raises(ValueError, match="원안 작성"):
-        invoke(second, inputs, b, "openai")
-    final = invoke(second, inputs, a, "openai")
-    assert [r["requested_model"] for r in final["stages"]] == ["first", "second", "first"]
+    final = invoke(second, inputs, LocalGenerator("openai", third_model), "openai")
+    loaded = loads(dumps(final))
+    validate_workflow(loaded, *inputs)
+    assert [r["requested_model"] for r in loaded["stages"]] == ["first", "second", third_model]
+    assert loaded["fixed_total"] == inputs[2]["total"]
 
 
 @pytest.mark.parametrize(

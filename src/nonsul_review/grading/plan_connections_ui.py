@@ -17,13 +17,17 @@ def connected_plan(desk, provider):
 
         session = getattr(desk, "chatgpt_plan_session", None)
         model = getattr(desk, "chatgpt_plan_model", None)
-        return PlanGenerator(session, model) if session and session.access and model else None
+        if session and session.access and model in session.catalog:
+            return PlanGenerator(session, model)
+        return None
     if provider == "google-plan":
         from .google_plan import GoogleGenerator
 
         session = getattr(desk, "google_plan_session", None)
         model = getattr(desk, "google_plan_model", None)
-        return GoogleGenerator(session, model) if session and session.connected and model else None
+        if session and session.connected and model in session.catalog:
+            return GoogleGenerator(session, model)
+        return None
     if provider == "claude-plan":
         session = getattr(desk, "claude_plan_session", None)
         return session.generator() if session and not session.closed else None
@@ -252,7 +256,7 @@ def _claude(desk, parent, on_ready):
     ).pack(fill="x")
     _explain(
         body,
-        "권장 모델은 Opus 5.5입니다. 공식 Claude Desktop 대화의 모델 메뉴에서 직접 선택하세요. 채점실은 실제 응답 모델 ID를 확인할 수 없습니다.",
+        "기본 선택은 Opus 5.5입니다. 공식 Claude Desktop 대화의 모델 메뉴에서 직접 선택하세요. 채점실은 실제 응답 모델 ID를 확인할 수 없습니다.",
     )
     notice = tk.StringVar(win)
 
@@ -360,14 +364,16 @@ def copy_prompt(widget, prompt):
 def show_claude_handoff(desk, parent, session):
     """A modeless window leaves the running exam's progress/cancel controls accessible."""
     old = getattr(desk, "claude_handoff", None)
+    if session.closed:
+        if old and old[0] is session and old[1].winfo_exists():
+            old[1].destroy()
+        return None
     if old and old[0] is session and old[1].winfo_exists():
         old[1].deiconify()
         old[1].lift()
         return old[1]
     if old and old[1].winfo_exists():
         old[1].destroy()
-    if session.closed:
-        return None
     win = tk.Toplevel(parent)
     win.title("Claude에서 이 회차 시작")
     win.transient(parent)

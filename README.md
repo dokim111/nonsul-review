@@ -2,17 +2,17 @@
 
 **강사가 검수하는 범용 서술형 채점 프로그램.** 데스크톱 앱에서 문제와 학생 답안을 열고, 직접 작성하거나 AI로 생성한 채점 기준을 적용해 항목별 등급·근거·확신도를 확인할 수 있습니다. 같은 채점 엔진을 명령줄에서도 실행할 수 있습니다.
 
-화면의 **서술형 채점실**과 실행 파일의 **Nonsul Grader**는 같은 앱입니다. 데스크톱 배포 버전은 0.1.7이며, 채점 엔진의 Python 패키지 이름과 버전은 `nonsul-review` 0.2.0입니다.
+화면의 **서술형 채점실**과 실행 파일의 **Nonsul Grader**는 같은 앱입니다. 데스크톱 배포 버전은 0.1.8이며, 채점 엔진의 Python 패키지 이름과 버전은 `nonsul-review` 0.2.0입니다.
 
 ## 앱 내려받기
 
-[Mac·Windows 공개 다운로드](https://github.com/dokim111/nonsul-review/releases/tag/desktop-v0.1.7)에서 컴퓨터에 맞는 ZIP을 받으세요. 압축을 모두 풀면 별도 Python 설치 없이 사용할 수 있습니다.
+[Mac·Windows 공개 다운로드](https://github.com/dokim111/nonsul-review/releases/tag/desktop-v0.1.8)에서 컴퓨터에 맞는 ZIP을 받으세요. 압축을 모두 풀면 별도 Python 설치 없이 사용할 수 있습니다.
 
 | 컴퓨터 | 받을 파일 | 열 파일 |
 |---|---|---|
-| Apple Silicon Mac (M 시리즈) | [macOS-arm64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.7/Nonsul-Grader-macOS-arm64.zip) | Nonsul Grader.app |
-| Intel Mac | [macOS-x86_64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.7/Nonsul-Grader-macOS-x86_64.zip) | Nonsul Grader.app |
-| Windows x64 | [Windows-x64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.7/Nonsul-Grader-Windows-x64.zip) | Nonsul Grader 폴더의 Nonsul Grader.exe |
+| Apple Silicon Mac (M 시리즈) | [macOS-arm64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.8/Nonsul-Grader-macOS-arm64.zip) | Nonsul Grader.app |
+| Intel Mac | [macOS-x86_64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.8/Nonsul-Grader-macOS-x86_64.zip) | Nonsul Grader.app |
+| Windows x64 | [Windows-x64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.8/Nonsul-Grader-Windows-x64.zip) | Nonsul Grader 폴더의 Nonsul Grader.exe |
 
 ### 채점한 답안에 첨삭을 붙이려면
 
@@ -20,8 +20,9 @@
 
 1. 선택한 문항의 문제, 답안, 채점 근거를 확인하고 초안을 작성할 모델을 고릅니다. 초안만으로 충분하면 이 단계에서 강사가 문안을 편집해 반환할 수 있습니다.
 2. 다른 모델의 의견이 필요하면 **2단계 · 교차 검토 요청**을 누릅니다. 예를 들어 Opus가 쓴 초안을 Sol로 검토할 수 있습니다. 계산과 반례, 학생이 실제로 쓴 식, 풀이가 다른 경우에도 성립하는 논증을 이전 문안과 함께 확인하세요.
-3. 두 문안의 설명이 갈릴 때는 그 답안에서만 **3차 검토**를 선택할 수 있습니다. 필요하면 **강사 문안 편집**에서 설명을 고쳐 **편집 문안 채택**을 누른 뒤 **학생용 파일 저장**으로 내보냅니다. 첨삭 과정에서 학생 점수와 보류 상태는 유지됩니다.
-4. 강사의 검수 시간을 비교하려면 작업 시작과 일시정지, 반환 준비 완료를 기록하고 CSV를 내보냅니다. 내려받는 앱에 GitHub API 키를 입력할 일은 없습니다. 모델 호출에는 자신이 선택한 공급자의 구독 연결 또는 개발자 키를 사용합니다.
+3. **3차 검토**를 누르면 검토를 맡길 모델과 연결 경로를 직접 고를 수 있습니다. 기본값은 초안에 쓴 연결입니다. **문안 버전**에서 모델 원문과 강사 편집본을 비교하고, 학생에게 줄 판을 채택하세요. 한 명에게는 **학생용 파일 저장**, 한 반에는 **반 전체 검수·성적표 → 학생 반환용 PDF 저장**을 씁니다.
+4. **구독만으로도 세 단계 모두 진행할 수 있습니다.** 예를 들어 Claude Desktop 구독으로 Opus 초안을 만들고, ChatGPT 구독으로 Sol 검토를 받은 뒤, 3차는 원하는 구독을 다시 고릅니다. Claude 단계는 공식 앱에서 모델을 선택하고 시작 문구를 보내야 합니다. Jev 또는 Gemini Decisions로 점수와 선택 확률을 받을 때는 해당 API 키가 필요합니다. 구독 한도에 닿으면 해당 작업이 멈추며, 별도 API를 쓰려면 직접 선택해야 합니다.
+5. **검수 시작**을 누르면 초안을 읽은 시간부터 최종 채택까지 강사 시간을 합산합니다. 긴 풀이를 조작 없이 읽을 때는 **읽기 중**을 켜세요. 경로별 시간을 비교하려면 먼저 **반 전체 검수·성적표 → 검수 경로 사전 배정표**를 저장하세요. [검수시간 측정과 CSV 읽기](docs/review-time-pilot.md)
 
 ![한 문항의 초안과 교차 검토 문안을 비교하는 실제 앱 화면](docs/images/feedback-review.png)
 

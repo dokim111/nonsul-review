@@ -107,3 +107,5 @@ def test_claude_config_then_session_and_manual_handoff_without_pasting_files(
     assert window.clipboard_get() == session.prompt
     session.closed = True
     assert ui.connected_plan(desk, "claude-plan") is None
+    assert ui.show_claude_handoff(desk, window, session) is None
+    assert not panel.winfo_exists()

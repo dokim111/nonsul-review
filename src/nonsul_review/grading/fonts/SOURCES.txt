@@ -1,0 +1,13 @@
+Grading Desk Sans Regular is a renamed derivative distributed under the SIL Open Font License 1.1.
+OFL.txt contains the original copyright notices and license for the typeface.
+Sources are Noto Sans CJK KR Regular (face 1 of NotoSansCJK-Regular.ttc) and Noto Sans Math Regular.
+https://github.com/notofonts/noto-cjk
+https://github.com/notofonts/math
+Input SHA-256:
+b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a  NotoSansCJK-Regular.ttc
+8242bd1e55368b27e32455260754cf9aa58f3ad7ea80664b66c21f1b09910d6c  NotoSansMath-Regular.ttf
+
+scripts/build_return_font.py selects the Korean, Latin, and math characters for local student PDFs,
+adds math outlines where the first font lacks a glyph, and converts the outlines into a single
+TrueType face. Per-document subsets are embedded in the PDFs. This typeface and its sources are
+licensed separately from the application's MIT-licensed code.

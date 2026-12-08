@@ -36,18 +36,22 @@ def test_tk_toolbar_freezes_only_the_confirmed_result(tmp_path):
         other.destroy()
         bar.toggle.focus_force()
         root.update()
-        bar.toggle.invoke()
+        assert bar.clock.running  # focus returned to the same armed task
         root.withdraw()
         root.update()
         assert not bar.clock.running
         root.deiconify()
+        bar.toggle.focus_force()
         root.update()
-        bar.toggle.invoke()
+        assert bar.clock.running
         bar.set_busy(True)
-        assert not bar.clock.running and bar.toggle.instate(["disabled"])
-        bar.set_busy(False)
-        assert not bar.clock.running
+        assert not bar.clock.running and bar.toggle.cget("text") == "자동 재개 끄기"
         bar.set_context("example", "sol-opus", revision="v2", machine_seconds=8)
+        assert not bar.clock.running
+        bar.set_busy(False)
+        assert bar.clock.running
+        bar.read_option.invoke()
+        assert bar.clock.reading
         bar.mark_returnable()
         assert "반환 가능" in bar.text.get() and bar.toggle.instate(["disabled"])
         bar.set_context("example", "sol")
