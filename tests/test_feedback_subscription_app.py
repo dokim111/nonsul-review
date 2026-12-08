@@ -14,6 +14,7 @@ from nonsul_review.grading import (  # noqa: E402
     chatgpt_plan,
     claude_host,
     plan_connections_ui,
+    providers,
     single_generation_ui,
 )
 from nonsul_review.grading import feedback_workflow_ui as ui  # noqa: E402
@@ -58,8 +59,12 @@ def reply(data):
 
 
 def select(win, route, model=None):
-    win.selector.choice.set(next(k for k, v in single_generation_ui.ROUTES.items() if v == route))
-    if model:
+    win.selector.choice.set(next(k for k, v in win.selector.routes.items() if v == route))
+    if model and model in win.model_field.cget("values"):
+        win.model_field.set(model)
+        win.model_field.event_generate("<<ComboboxSelected>>")
+        win.update()
+    elif model:
         win.model.set(model)
     win.launch_stage()
 
@@ -75,17 +80,21 @@ def finish(desk):
 def install_chatgpt(desk, monkeypatch):
     calls = []
     desk.chatgpt_plan_session = SimpleNamespace(
-        access="offline", catalog={"selected-sol": "Sol"}, bearer=lambda: "synthetic"
+        access="offline",
+        catalog={"selected-sol": "Sol", "gpt-6.2-astra": "Astra"},
+        bearer=lambda: "synthetic",
     )
     desk.chatgpt_plan_model = "selected-sol"
 
     def http(request):
         assert request.get_header("Authorization") == "Bearer synthetic"
-        data = json.loads(json.loads(request.data)["input"][0]["content"][0]["text"])
+        sent = json.loads(request.data)
+        assert sent["model"] == desk.chatgpt_plan_model
+        data = json.loads(sent["input"][0]["content"][0]["text"])
         calls.append(data["stage"])
         response = {
             "status": "completed",
-            "model": "wire-sol",
+            "model": "wire-astra" if sent["model"] == "gpt-6.2-astra" else "wire-sol",
             "output": [{"content": [{"type": "output_text", "text": json.dumps(reply(data))}]}],
         }
         event = {"type": "response.completed", "response": response}
@@ -130,15 +139,16 @@ def test_claude_reopens_new_handoff_after_chatgpt_review_without_api(desk, tmp_p
     win = desk.open_feedback_review()
     fixed = digest(desk.score)
 
-    select(win, "claude-plan")
-    assert desk.busy
+    select(win, "claude-plan", "Claude Fable 5.2")
+    assert desk.busy and first.preferred_model == "claude-fable-5-2"
     finish_claude(desk, first)
-    select(win, "chatgpt-plan")
+    select(win, "chatgpt-plan", "gpt-6.2-astra")
     finish(desk)
     select(win, "claude-plan")
     assert not desk.busy
     use_new_session = find_button(desk.root, "apply_claude_plan")
     assert use_new_session is not None and not use_new_session.instate(["disabled"])
+    assert find_button(desk.root, "claude_model").get() == "Claude Fable 5.2"
     use_new_session.invoke()
     second = desk.claude_plan_session
     assert desk.busy and second.code != first.code
@@ -150,7 +160,12 @@ def test_claude_reopens_new_handoff_after_chatgpt_review_without_api(desk, tmp_p
         "chatgpt-subscription",
         "claude-desktop-mcp",
     ]
-    assert [s["response_model"] for s in history] == [None, "wire-sol", None]
+    assert [s["response_model"] for s in history] == [None, "wire-astra", None]
+    assert [s["requested_model"] for s in history] == [
+        "claude-fable-5-2",
+        "gpt-6.2-astra",
+        "claude-fable-5-2",
+    ]
     assert digest(desk.score) == fixed
 
 
@@ -215,3 +230,55 @@ def test_stale_plan_catalog_prompts_reconnection_without_sending(desk, monkeypat
     select(win, provider)
     assert attempts == [provider]
     assert not desk.busy and not win.pending and win.workflow["stages"] == []
+
+
+def test_fable_astra_api_picklist_dispatches_selected_model_and_only_warns_for_fable(
+    desk, monkeypatch
+):
+    desk.keys.update(anthropic="local", openai="local")
+    bodies = []
+    prompts = []
+
+    def transport(provider, path, body):
+        bodies.append((provider, path, body["model"]))
+        if provider == "anthropic":
+            assert body["tool_choice"] == {"type": "auto"} and body["max_tokens"] == 8192
+            assert {"thinking", "temperature", "top_p", "top_k"}.isdisjoint(body)
+            data = json.loads(body["messages"][0]["content"][0]["text"])
+            return {
+                "stop_reason": "tool_use",
+                "content": [{"type": "tool_use", "name": "submit_result", "input": reply(data)}],
+                "model": body["model"],
+            }, 0
+        assert {"reasoning", "temperature", "top_p"}.isdisjoint(body)
+        data = json.loads(body["input"][0]["content"][0]["text"].split("Input data:\n", 1)[1])
+        return {
+            "status": "completed",
+            "output": [{"content": [{"type": "output_text", "text": json.dumps(reply(data))}]}],
+            "model": body["model"],
+        }, 0
+
+    def local_api(provider, task, data, *, model):
+        return providers.generate(provider, task, data, model=model, transport=transport)
+
+    monkeypatch.setattr(single_generation_ui, "generate", local_api)
+    monkeypatch.setattr(
+        ui.messagebox, "askyesno", lambda title, message, **k: prompts.append(message) or True
+    )
+    win = desk.open_feedback_review()
+    fixed = digest(desk.score)
+    for route, model in [("anthropic", "claude-fable-5-2"), ("openai", "gpt-6.2-astra")]:
+        win.selector.choice.set(next(k for k, v in win.selector.routes.items() if v == route))
+        assert model in win.model_field.cget("values")
+        select(win, route, model)
+        finish(desk)
+    assert bodies == [
+        ("anthropic", "/v1/messages", "claude-fable-5-2"),
+        ("openai", "/v1/responses", "gpt-6.2-astra"),
+    ]
+    assert ["30일" in prompt for prompt in prompts] == [True, False]
+    assert [s["requested_model"] for s in win.workflow["stages"]] == [
+        "claude-fable-5-2",
+        "gpt-6.2-astra",
+    ]
+    assert digest(desk.score) == fixed

@@ -2,8 +2,8 @@
 
 ## Desktop v0.1.8
 
-- Track cumulative instructor time from the first draft through adoption. Exclude model waits, resume after inactivity or model completion, and record interruptions. An explicit reading mode tracks sustained foreground reading. Export a question-balanced route assignment sheet before a class pilot.
-- Preserve and restore instructor edits when adopting a different stage. Choose the third reviewer independently using an available personal plan or an explicitly selected developer API.
+- Leave time tracking off by default. When enabled, track cumulative instructor time from the first draft through adoption. Exclude model waits, resume after inactivity or model completion, and record interruptions. An explicit reading mode tracks sustained foreground reading. Export a question-balanced route assignment sheet before a class pilot.
+- Preserve and restore instructor edits when adopting a different stage. Choose the third reviewer independently using an available personal plan or an explicitly selected developer API. Select Astra or Fable when the chosen account offers it.
 - Export adopted feedback for a class to individual student PDFs. Identify students and questions in individual Markdown filenames and display common math notation while retaining the source transcript.
 - Use the desktop release number in the native app metadata.
 

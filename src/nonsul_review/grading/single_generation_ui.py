@@ -27,19 +27,23 @@ CONSULT = (
 
 
 class SingleGeneration:
-    def __init__(self, desk):
+    def __init__(self, desk, *, routes=None):
         self.desk = desk
-        self.choice = tk.StringVar(desk.root, PREFERRED)
+        self.routes = ROUTES if routes is None else routes
+        default = next(label for label, code in self.routes.items() if code == DEFAULT_PLAN)
+        self.choice = tk.StringVar(desk.root, default)
         self.chat = None
         self.chat_context = None
 
     def provider(self):
-        return ROUTES[self.choice.get()]
+        return self.routes[self.choice.get()]
 
     def chooser(self, parent, *, plans_only=False):
         ttk.Combobox(
             parent,
-            values=[label for label, code in ROUTES.items() if not plans_only or code in PLANS],
+            values=[
+                label for label, code in self.routes.items() if not plans_only or code in PLANS
+            ],
             textvariable=self.choice,
             width=25,
             state="readonly",
@@ -56,7 +60,7 @@ class SingleGeneration:
             return self.desk.accounts(provider)
 
         def remember(call):
-            self.choice.set(next(label for label, code in ROUTES.items() if code == provider))
+            self.choice.set(next(label for label, code in self.routes.items() if code == provider))
             self.desk.status.set("구독 연결 · " + str(call.model))
 
         return plan_connections_ui.connect_plan(

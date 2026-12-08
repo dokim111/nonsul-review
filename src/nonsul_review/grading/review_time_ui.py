@@ -4,13 +4,126 @@ from __future__ import annotations
 
 import sqlite3
 import tkinter as tk
+from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
+from weakref import WeakSet
 
 from .review_time import ReviewClock
 
 
 class ReviewTimeBar(ttk.Frame):
+    """Keep all measurement opt-in, including creation of the local time log."""
+
     def __init__(self, parent, *, storage, case_key, route, workflow_key=""):
+        super().__init__(parent)
+        self.storage = Path(storage)
+        self.workflow_key = workflow_key
+        self.context = {"case_key": case_key, "route": route}
+        self.active = None
+        self.busy = False
+        self.sources = WeakSet()
+        self.entry = ttk.Button(self, text="검수시간 측정", command=self.enable)
+        self.entry.pack(side="left")
+        self.history = ttk.Button(self, text="검수시간 CSV", command=self.export_history)
+        self.disable_button = ttk.Button(self, text="측정 끄기", command=self.disable)
+        if self.storage.is_file():
+            self.history.pack(side="left", padx=3)
+
+    @property
+    def enabled(self):
+        return self.active is not None
+
+    @property
+    def clock(self):
+        return self.active.clock if self.enabled else None
+
+    @property
+    def is_returnable(self):
+        return self.enabled and bool(self.clock.record()["ready"])
+
+    def enable(self):
+        if self.enabled or self.busy:
+            return
+        try:
+            self.active = _ActiveTimeBar(
+                self, storage=self.storage, workflow_key=self.workflow_key, **self.context
+            )
+            self.active.pack(side="left")
+            for window in self.sources:
+                if window.winfo_exists():
+                    self.active.include_window(window)
+            if not self.is_returnable:
+                self.clock.start()
+            self.active._sync()
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            if self.active is not None:
+                self.active.destroy()
+                self.active = None
+            messagebox.showerror("검수시간 측정", str(exc), parent=self)
+            return
+        self.entry.pack_forget()
+        self.history.pack_forget()
+        self.disable_button.pack(side="left", padx=3)
+
+    def disable(self):
+        if not self.enabled:
+            return
+        self.clock.opt_out()
+        self.active.destroy()
+        self.active = None
+        self.disable_button.pack_forget()
+        self.entry.pack(side="left")
+        self.history.pack(side="left", padx=3)
+
+    def pause(self):
+        if self.enabled:
+            self.clock.pause()
+            self.active._sync()
+
+    def include_window(self, window):
+        self.sources.add(window)
+        if self.enabled:
+            self.active.include_window(window)
+
+    def set_context(
+        self, case_key, route, *, revision="", machine_seconds=None, machine_revision=None
+    ):
+        self.context = dict(
+            case_key=case_key,
+            route=route,
+            revision=revision,
+            machine_seconds=machine_seconds,
+            machine_revision=machine_revision,
+        )
+        if self.enabled:
+            self.active.set_context(**self.context)
+
+    def set_busy(self, busy):
+        self.busy = busy
+        self.entry.configure(state="disabled" if busy else "normal")
+        if self.enabled:
+            self.active.set_busy(busy)
+
+    def mark_returnable(self):
+        if self.enabled:
+            self.active.mark_returnable()
+
+    def export_history(self):
+        path = filedialog.asksaveasfilename(
+            parent=self,
+            defaultextension=".csv",
+            initialfile="익명_검수시간.csv",
+            filetypes=[("CSV", "*.csv")],
+        )
+        if path:
+            try:
+                ReviewClock.export_existing(self.storage, path)
+            except (OSError, ValueError, sqlite3.Error) as exc:
+                messagebox.showerror("저장 실패", str(exc), parent=self)
+
+
+class _ActiveTimeBar(ttk.Frame):
+    def __init__(self, parent, *, storage, case_key, route, workflow_key="", **context):
         super().__init__(parent)
         self.clock = ReviewClock(storage, workflow_key=workflow_key)
         self.top = self.winfo_toplevel()
@@ -24,7 +137,7 @@ class ReviewTimeBar(ttk.Frame):
         )
         self.read_option.pack(side="left", padx=3)
         ttk.Button(self, text="검수시간 CSV", command=self._export).pack(side="left", padx=3)
-        self.set_context(case_key, route)
+        self.set_context(case_key, route, **context)
         self.bindings = {}
         self.focus_check = None
         self.include_window(self.top)

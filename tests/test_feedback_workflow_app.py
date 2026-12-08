@@ -62,9 +62,7 @@ def generate(provider, _task, request, *, model):
 
 
 def execute(win, provider, *, model=None):
-    win.selector.choice.set(
-        next(k for k, v in single_generation_ui.ROUTES.items() if v == provider)
-    )
+    win.selector.choice.set(next(k for k, v in win.selector.routes.items() if v == provider))
     if model:
         win.model.set(model)
     win.launch_stage()
@@ -127,6 +125,9 @@ def test_review_edit_and_student_file(desk, tmp_path, monkeypatch):
     # A new editing session after approval times its additional work separately.
     reopened.choice.set(2)
     reopened.show_choice()
+    assert not reopened.timer.enabled
+    reopened.timer.enable()
+    reopened.adopt()
     old_key = reopened.timer.clock.key
     reopened.edit_or_cancel()
     assert reopened.timer.clock.key != old_key
@@ -312,7 +313,7 @@ def test_model_choice_survives_adoption_and_reopen_and_third_provider(desk, monk
     execute(win, "anthropic", model="stage-one")
     execute(win, "openai", model="stage-two")
     win.selector.choice.set(
-        next(label for label, p in single_generation_ui.ROUTES.items() if p == "gemini")
+        next(label for label, p in win.selector.routes.items() if p == "gemini")
     )
     win.model.set("third-reviewer-choice")
     win.adopt()

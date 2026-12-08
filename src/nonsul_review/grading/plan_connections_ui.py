@@ -6,7 +6,7 @@ import webbrowser
 from tkinter import messagebox, ttk
 
 from . import plan_connections as settings
-from .generation_preferences import CLAUDE_MODEL, HOST_SELECTION
+from .generation_preferences import CLAUDE_MODEL, CLAUDE_PLAN_MODELS
 
 LABELS = {"chatgpt-plan": "ChatGPT", "google-plan": "Google AI", "claude-plan": "Claude Desktop"}
 
@@ -245,14 +245,16 @@ def _claude(desk, parent, on_ready):
         body,
         "공식 Claude Desktop에 채점실 도구를 등록합니다. 실행할 때 Claude 대화에서 한 회차의 작업을 시작하면 결과가 자동으로 채점실에 돌아옵니다.",
     )
-    preferred = tk.StringVar(win, getattr(desk, "claude_plan_model", CLAUDE_MODEL))
+    selected = getattr(desk, "claude_plan_model", CLAUDE_MODEL)
+    label = next((k for k, v in CLAUDE_PLAN_MODELS.items() if v == selected), CLAUDE_MODEL)
+    preferred = tk.StringVar(win, label)
     ttk.Label(body, text="Claude 대화에서 사용할 모델").pack(anchor="w")
     ttk.Combobox(
         body,
         name="claude_model",
         textvariable=preferred,
         state="readonly",
-        values=(CLAUDE_MODEL, HOST_SELECTION),
+        values=tuple(CLAUDE_PLAN_MODELS),
     ).pack(fill="x")
     _explain(
         body,
@@ -321,7 +323,7 @@ def _claude(desk, parent, on_ready):
             active = getattr(desk, "claude_plan_session", None)
             if active is None or active.closed:
                 active = ClaudeHostSession()
-            active.preferred_model = desk.claude_plan_model = preferred.get()
+            active.preferred_model = desk.claude_plan_model = CLAUDE_PLAN_MODELS[preferred.get()]
             desk.claude_plan_session = active
             gen = active.generator()
         except (OSError, ValueError) as e:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import hashlib
 import hmac
@@ -13,6 +14,7 @@ import sqlite3
 import time
 import uuid
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from nonsul_review.io import _atomic_write
 
@@ -26,6 +28,7 @@ STOP_LABELS = {
     "manual": "직접 정지",
     "gap": "장시간 응답 공백",
     "close": "창 닫기",
+    "off": "측정 끔",
 }
 CSV_COLUMNS = (
     "익명 답안",
@@ -79,6 +82,7 @@ class ReviewClock:
                 measured REAL, reading REAL NOT NULL DEFAULT 0, legacy INTEGER NOT NULL,
                 return_snapshot TEXT, PRIMARY KEY (answer,route,version)
             );
+            CREATE TABLE IF NOT EXISTS measurement_gaps(trial TEXT PRIMARY KEY);
             CREATE INDEX IF NOT EXISTS trial_parts ON review_parts(trial);
             CREATE TABLE IF NOT EXISTS review_returns(
                 seq INTEGER PRIMARY KEY, trial TEXT NOT NULL, route TEXT NOT NULL,
@@ -303,6 +307,17 @@ class ReviewClock:
         if self.running:
             self.last_activity = self.clock()
 
+    def opt_out(self):
+        self._stop("off")
+        if (
+            self.trial
+            and (self.armed or not self.record()["ready"])
+            and self._totals()["human"] is not None
+        ):
+            with self.db:
+                self.db.execute("INSERT OR IGNORE INTO measurement_gaps VALUES(?)", (self.trial,))
+        self.armed = self.reading = False
+
     def _totals(self):
         sums = self.db.execute(
             "SELECT sum(measured), sum(reading), max(legacy) FROM review_parts WHERE trial=?",
@@ -315,12 +330,17 @@ class ReviewClock:
                 (self.trial,),
             )
         )
-        return {
+        totals = {
             "human": sums[0],
             "reading": sums[1] if sums[0] is not None else None,
             "legacy": bool(sums[2]),
             "stops": stops,
         }
+        if self.db.execute(
+            "SELECT 1 FROM measurement_gaps WHERE trial=?", (self.trial,)
+        ).fetchone():
+            totals["off"] = True
+        return totals
 
     def mark_returnable(self):
         if self.busy:
@@ -409,6 +429,8 @@ class ReviewClock:
                 coverage = "관측 구간 합계"
                 if snapshot["legacy"]:
                     coverage += " · 이전 판 시간 제외"
+                if snapshot.get("off"):
+                    coverage += " · 측정 끔 구간 제외"
                 if row["measured"] is None:
                     coverage += " · 최종 판 미측정"
                 stops = snapshot["stops"]
@@ -439,6 +461,24 @@ class ReviewClock:
                 ]
             )
         _atomic_write(Path(destination), "\ufeff" + stream.getvalue(), overwrite=True)
+
+    @classmethod
+    def export_existing(cls, storage, destination):
+        """Export an existing log without starting a clock or changing the source database."""
+        source = Path(storage).resolve()
+        if not source.is_file() or source == Path(destination).resolve():
+            raise ValueError("기존 검수시간 기록과 다른 CSV 파일을 선택하세요.")
+        # A consistent read-only backup includes committed WAL data. Older schemas
+        # are upgraded on the temporary copy, never on the teacher's original.
+        with TemporaryDirectory() as folder:
+            snapshot = Path(folder) / "review.sqlite3"
+            with contextlib.closing(
+                sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)
+            ) as stored:
+                with contextlib.closing(sqlite3.connect(snapshot)) as copied:
+                    stored.backup(copied)
+            with contextlib.closing(cls(snapshot)) as clock:
+                clock.export(destination)
 
     def close(self):
         self._stop("close")

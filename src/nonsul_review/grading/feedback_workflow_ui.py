@@ -24,12 +24,21 @@ from .feedback_workflow import (
     run_stage,
     validate_workflow,
 )
+from .generation_preferences import ASTRA_MODEL, CLAUDE_MODEL, CLAUDE_PLAN_MODELS, FABLE_MODEL
 from .plan_connections_ui import connected_plan
 from .providers import GEN
 from .readable_math import readable_math
 from .review_time_ui import ReviewTimeBar
-from .single_generation_ui import ROUTES, SingleGeneration
+from .single_generation_ui import SingleGeneration
 
+ROUTES = {
+    "ChatGPT 개인 구독": "chatgpt-plan",
+    "Claude Desktop 개인 구독": "claude-plan",
+    "Google AI 개인 구독": "google-plan",
+    "OpenAI API": "openai",
+    "Anthropic API": "anthropic",
+    "Gemini API": "gemini",
+}
 STEPS = {1: "단독 초안", 2: "교차 검토", 3: "추가 검토"}
 ACTIONS = {"draft": "새 초안", "keep": "이전 문안 유지", "revise": "수정 제안"}
 
@@ -176,7 +185,7 @@ class FeedbackReview(tk.Toplevel):
         self.saved_selection = next_selection
 
         self.protocol("WM_DELETE_WINDOW", self.request_close)
-        self.selector = SingleGeneration(desk)
+        self.selector = SingleGeneration(desk, routes=ROUTES)
         self.choice = tk.IntVar(self, len(state["stages"]))
         self.ribbon = tk.StringVar(self)
         self.model = tk.StringVar(self)
@@ -208,7 +217,9 @@ class FeedbackReview(tk.Toplevel):
         line = ttk.Frame(settings)
         line.pack(fill="x")
         self.selector.chooser(line)
-        self.model_field = ttk.Entry(line, textvariable=self.model, width=23)
+        ttk.Label(line, text="모델").pack(side="left")
+        self.model_field = ttk.Combobox(line, textvariable=self.model, width=22)
+        self.model_field.bind("<<ComboboxSelected>>", self._choose_plan_model)
         self.model_field.pack(side="left", fill="x", expand=True, padx=4)
         self.launch = ttk.Button(line, command=self.launch_stage, style="Primary.TButton")
         self.launch.pack(side="right", before=self.model_field)
@@ -318,12 +329,64 @@ class FeedbackReview(tk.Toplevel):
     def _show_model(self):
         provider = self.selector.provider()
         if provider in GEN:
+            alternatives = {"openai": (ASTRA_MODEL,), "anthropic": (FABLE_MODEL,)}
+            self.model_field.configure(
+                state="normal", values=(GEN[provider], *alternatives.get(provider, ()))
+            )
             self.model.set(GEN[provider])
-            self.model_field.configure(state="normal")
+            return
+        if provider == "claude-plan":
+            active = getattr(self.desk, "claude_plan_model", CLAUDE_MODEL)
+            self.model_field.configure(state="readonly", values=tuple(CLAUDE_PLAN_MODELS))
+            self.model.set(
+                next(
+                    (label for label, model in CLAUDE_PLAN_MODELS.items() if model == active),
+                    CLAUDE_MODEL,
+                )
+            )
+            return
+        call = connected_plan(self.desk, provider)
+        self.model_field.configure(
+            state="readonly", values=tuple(call.session.catalog) if call else ()
+        )
+        self.model.set(call.model if call else "연결·모델에서 선택")
+
+    def _choose_plan_model(self, _event):
+        provider = self.selector.provider()
+        if provider in GEN:
+            return
+        model = self.model.get()
+        if provider == "claude-plan":
+            self.desk.claude_plan_model = CLAUDE_PLAN_MODELS[model]
+            active = getattr(self.desk, "claude_plan_session", None)
+            if active and not active.closed:
+                active.preferred_model = self.desk.claude_plan_model
+            return
+        call = connected_plan(self.desk, provider)
+        if not call or model not in call.session.catalog:
+            self._show_model()
+            return
+        if provider == "google-plan":
+            self.desk.google_plan_model = model
         else:
-            call = connected_plan(self.desk, provider)
-            self.model.set(call.model if call else "연결·모델에서 선택")
-            self.model_field.configure(state="readonly")
+            self.desk.chatgpt_plan_model = model
+            if hasattr(self.desk, "chatgpt_model_by_client"):
+                self.desk.chatgpt_model_by_client[call.session.client] = model
+
+    def _restore_model(self, model):
+        if not isinstance(model, str) or not model:
+            return
+        provider = self.selector.provider()
+        if provider in GEN:
+            self.model.set(model)
+            return
+        if provider == "claude-plan":
+            model = next(
+                (label for label, code in CLAUDE_PLAN_MODELS.items() if code == model), model
+            )
+        if model in tuple(self.model_field.cget("values")):
+            self.model.set(model)
+            self._choose_plan_model(None)
 
     def refresh(self, *, latest=True):
         stages = self.workflow["stages"]
@@ -334,8 +397,8 @@ class FeedbackReview(tk.Toplevel):
             self.selector.choice.set(
                 next(label for label, value in ROUTES.items() if value == provider)
             )
-            if step == 3 and provider in GEN and stages[0].get("requested_model"):
-                self.model.set(stages[0]["requested_model"])
+            if step == 3:
+                self._restore_model(stages[0].get("requested_model"))
             pref = self.saved_selection
             if (
                 isinstance(pref, dict)
@@ -345,8 +408,7 @@ class FeedbackReview(tk.Toplevel):
                 self.selector.choice.set(
                     next(label for label, value in ROUTES.items() if value == pref["provider"])
                 )
-                if pref["provider"] in GEN and isinstance(pref.get("model"), str):
-                    self.model.set(pref["model"])
+                self._restore_model(pref.get("model"))
             self.saved_selection = None
         if latest:
             self.choice.set(len(stages))
@@ -456,7 +518,7 @@ class FeedbackReview(tk.Toplevel):
 
         select_clock()
         displayed = edits[version - 1] if version else None
-        if self.timer.clock.record()["ready"] and (
+        if self.timer.is_returnable and (
             chosen != self.adopted_stage or displayed != self.teacher_text
         ):
             self.edit_versions[k] = uuid4().hex
@@ -471,8 +533,7 @@ class FeedbackReview(tk.Toplevel):
             row = self.workflow["stages"][self.adopted_stage - 1]
             key = approval_id(row, self.workflow["score_hash"], self.teacher_text)
         pref = {"step": len(self.workflow["stages"]) + 1, "provider": self.selector.provider()}
-        if pref["provider"] in GEN:
-            pref["model"] = self.model.get().strip()
+        pref["model"] = self.model.get().strip()
         self.save(
             {
                 "workflow": self.workflow,
@@ -505,10 +566,15 @@ class FeedbackReview(tk.Toplevel):
 
         def confirm(chosen, model):
             route = "개발자 API" if chosen in GEN else "개인 구독"
+            retention = (
+                "\nFable 5.2 API는 Anthropic의 30일 데이터 보관 조건을 적용합니다."
+                if chosen == "anthropic" and model == FABLE_MODEL
+                else ""
+            )
             if not valid() or not messagebox.askyesno(
                 "현재 답안 한 건",
                 f"{route} · {model}\n{step}단계 {STEPS[step]}를 요청할까요?"
-                "\n문제·채점기준·해당 답안과 이 단계에 필요한 이전 문안을 보냅니다.",
+                "\n문제·채점기준·해당 답안과 이 단계에 필요한 이전 문안을 보냅니다." + retention,
                 parent=self,
             ):
                 return False
@@ -523,7 +589,7 @@ class FeedbackReview(tk.Toplevel):
                 return
             self.pending = False
             if not valid():
-                self.timer.clock.pause()
+                self.timer.pause()
                 self.timer.set_busy(False)
 
                 self.ribbon.set("답안이나 채점 결과가 변경됐습니다. 현재 답안에서 다시 여세요.")
@@ -705,7 +771,7 @@ class FeedbackReview(tk.Toplevel):
         key = self.edit_clock_key = f"{self.choice.get()}:{self.versions.current()}"
         self.had_edit_clock = key in self.edit_versions
         self.old_edit_version = self.edit_versions.get(key)
-        self.edit_after_return = self.timer is not None and self.timer.clock.record()["ready"]
+        self.edit_after_return = self.timer is not None and self.timer.is_returnable
         if self.edit_after_return:
             self.edit_versions[key] = uuid4().hex
             self.show_choice()
@@ -768,7 +834,7 @@ class FeedbackReview(tk.Toplevel):
         if edited is not None and edited not in variants:
             self.stage_edits.setdefault(str(number), []).append(edited)
         index = self.stage_edits[str(number)].index(edited) + 1 if edited is not None else 0
-        if self.editing and self.timer is not None and index != prior_index:
+        if self.editing and self.timer is not None and self.timer.enabled and index != prior_index:
             # Time already spent writing the new variant belongs to its newly confirmed version.
             active = self.edit_versions.get(
                 self.edit_clock_key, None if not prior_index else f"v{prior_index}"

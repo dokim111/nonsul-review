@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from nonsul_review.grading import google_plan
+from nonsul_review.grading.generation_preferences import HOST_SELECTION
 
 tk = pytest.importorskip("tkinter")
 from nonsul_review.grading import plan_connections_ui as ui  # noqa: E402
@@ -91,7 +92,7 @@ def test_claude_config_then_session_and_manual_handoff_without_pasting_files(
     win = ui.connect_plan(desk, window, "claude-plan", got.append)
     selector = child(win, "claude_model")
     assert selector.get() == ui.CLAUDE_MODEL
-    selector.set(ui.HOST_SELECTION)
+    selector.set(HOST_SELECTION)
     child(win, "register_claude_tool").invoke()
     assert not cfg.is_file() and child(win, "apply_claude_plan").instate(["disabled"])
     monkeypatch.setattr(ui.messagebox, "askokcancel", lambda *a, **k: True)
@@ -99,7 +100,7 @@ def test_claude_config_then_session_and_manual_handoff_without_pasting_files(
     assert cfg.is_file()
     child(win, "apply_claude_plan").invoke()
     session = got[0].session
-    assert desk.claude_plan_model == session.preferred_model == ui.HOST_SELECTION
+    assert desk.claude_plan_model == session.preferred_model == HOST_SELECTION
     assert ui.connected_plan(desk, "claude-plan").session is session
     panel = ui.show_claude_handoff(desk, window, session)
     assert ui.show_claude_handoff(desk, window, session) is panel
