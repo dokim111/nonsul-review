@@ -121,8 +121,9 @@ def test_review_edit_and_student_file(desk, tmp_path, monkeypatch):
     path = tmp_path / "student.md"
     monkeypatch.setattr(ui.filedialog, "asksaveasfilename", lambda **_: str(path))
     reopened.return_markdown()
-    assert path.read_text() == original + " 강사 보충 의견.\n"
-    assert digest(desk.score) == fixed and "synthetic-opus" not in path.read_text()
+    student_file = path.read_text(encoding="utf-8")
+    assert student_file == original + " 강사 보충 의견.\n"
+    assert digest(desk.score) == fixed and "synthetic-opus" not in student_file
     # A new editing session after approval times its additional work separately.
     reopened.choice.set(2)
     reopened.show_choice()
