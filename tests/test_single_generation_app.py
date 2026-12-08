@@ -111,7 +111,7 @@ def test_subscription_handles_single_rubric_and_finalized_feedback_without_keys(
 def test_unconnected_subscription_never_falls_back_and_consultation_is_scoped(desk, monkeypatch):
     desk.put("problem", "문제 A")
     desk.put("answer", "학생 A의 풀이")
-    desk.single.choice.set("ChatGPT · GPT-6.2 Sol 권장")
+    desk.single.choice.set("ChatGPT · GPT-6.2 Sol 기본")
     pending = []
     monkeypatch.setattr(
         single_generation_ui.plan_connections_ui,

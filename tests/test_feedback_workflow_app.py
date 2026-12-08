@@ -62,9 +62,7 @@ def generate(provider, _task, request, *, model):
 
 
 def execute(win, provider, *, model=None):
-    win.selector.choice.set(
-        next(k for k, v in single_generation_ui.ROUTES.items() if v == provider)
-    )
+    win.selector.choice.set(next(k for k, v in win.selector.routes.items() if v == provider))
     if model:
         win.model.set(model)
     win.launch_stage()
@@ -127,6 +125,9 @@ def test_review_edit_and_student_file(desk, tmp_path, monkeypatch):
     # A new editing session after approval times its additional work separately.
     reopened.choice.set(2)
     reopened.show_choice()
+    assert not reopened.timer.enabled
+    reopened.timer.enable()
+    reopened.adopt()
     old_key = reopened.timer.clock.key
     reopened.edit_or_cancel()
     assert reopened.timer.clock.key != old_key
@@ -231,3 +232,131 @@ def test_offline_exam_first_question_opens_comparison_without_account_or_timer(d
     reopened = desk.exam.open_feedback_review()
     assert reopened.offline_example and reopened.adopted_stage == 1 and reopened.timer is None
     assert desk.exam.results[desk.exam.active]["questions"][1].get("feedback_review") is None
+
+
+def test_adopted_versions_switch_restore_and_preserve_route_choice(desk, monkeypatch, tmp_path):
+    import json
+
+    desk.exam.load_demo()
+    win = desk.exam.open_feedback_review()
+    row, _, _ = desk.exam.selected_item()
+    original = win.workflow["stages"][1]["comments"]
+    first = "첫 단계에서 돌려줄 문장입니다."
+    second = "두 번째 단계에서 돌려줄 문장입니다."
+
+    def edit_and_adopt(n, text):
+        win.choice.set(n)
+        win.show_choice()
+        win.edit_or_cancel()
+        win.right_text.delete("1.0", "end")
+        win.right_text.insert("1.0", text)
+        win.adopt()
+
+    edit_and_adopt(1, first)
+    win.choice.set(2)
+    win.show_choice()
+    win.edit_or_cancel()
+    win.right_text.delete("1.0", "end")
+    win.right_text.insert("1.0", second)
+    monkeypatch.setattr(ui.messagebox, "askyesno", lambda *_args, **_kw: False)
+    win.adopt()
+    assert win.adopted_stage == 1 and win.editing and win.teacher_text == first
+    monkeypatch.setattr(ui.messagebox, "askyesno", lambda *_args, **_kw: True)
+    win.adopt()
+    edit_and_adopt(1, "다시 검산해 주세요.")
+    assert win.stage_edits == {"1": [first, "다시 검산해 주세요."], "2": [second]}
+    assert win.workflow["stages"][1]["comments"] == original
+    # Return to model original, then restore an earlier teacher version after a JSON round trip.
+    win.versions.current(0)
+    win._pick_version()
+    win.adopt()
+    assert win.teacher_text is None
+    packed = json.dumps(row["feedback_review"], ensure_ascii=False)
+    win.destroy()
+    row["feedback_review"] = json.loads(packed)
+    win = desk.exam.open_feedback_review()
+    win.choice.set(1)
+    win.show_choice()
+    assert win.versions.current() == 0 and len(win.versions["values"]) == 3
+    win.versions.current(1)
+    win._pick_version()
+    assert win.right_text.get("1.0", "end-1c") == first
+    win.adopt()
+    assert ui.adopted_student_text(row["feedback_review"], score=row["score"]) == first
+    from nonsul_review.grading.feedback_return import load_versions
+
+    damaged = json.loads(packed)
+    damaged["stage_edits"]["1"][0] += "!"
+    with pytest.raises(ValueError):
+        load_versions(damaged, win.workflow)
+    seen = []
+
+    def save_dialog(**kw):
+        seen.append(kw["initialfile"])
+        return str(tmp_path / kw["initialfile"])
+
+    monkeypatch.setattr(ui.filedialog, "asksaveasfilename", save_dialog)
+    win.return_markdown()
+    win.return_markdown()
+    assert "예시_학생_Q1" in seen[0] and seen[0] == seen[1]
+    assert (
+        sorted(path.read_text(encoding="utf-8") for path in tmp_path.glob("*.md"))
+        == [first + "\n"] * 2
+    )
+
+
+def test_model_choice_survives_adoption_and_reopen_and_third_provider(desk, monkeypatch):
+    monkeypatch.setattr(single_generation_ui, "generate", generate)
+    desk.keys["gemini"] = "offline"
+    desk.load_demo()
+    win = desk.open_feedback_review()
+    execute(win, "anthropic", model="stage-one")
+    execute(win, "openai", model="stage-two")
+    win.selector.choice.set(
+        next(label for label, p in win.selector.routes.items() if p == "gemini")
+    )
+    win.model.set("third-reviewer-choice")
+    win.adopt()
+    assert win.selector.provider() == "gemini" and win.model.get() == "third-reviewer-choice"
+    assert win.request_close()
+    win = desk.open_feedback_review()
+    assert win.selector.provider() == "gemini" and win.model.get() == "third-reviewer-choice"
+    win.launch_stage()
+    deadline = time.monotonic() + 5
+    while desk.busy and time.monotonic() < deadline:
+        desk.root.update()
+        time.sleep(0.01)
+    assert win.workflow["stages"][2]["requested_model"] == "third-reviewer-choice"
+    assert win.workflow["stages"][2]["provider"] == "gemini"
+    assert win.adopted_stage == 2
+
+
+def test_prior_release_adopted_edit_migrates_without_changing_hash(desk):
+    from nonsul_review.grading.feedback_return import approval_id
+
+    desk.exam.load_demo()
+    win = desk.exam.open_feedback_review()
+    row, _, _ = desk.exam.selected_item()
+    legacy = r"학생에게 $\theta$의 범위를 다시 물어보세요."
+    state = win.workflow
+    signature = approval_id(state["stages"][1], state["score_hash"], legacy)
+    row["feedback_review"] = {
+        "workflow": state,
+        "adopted_stage": 2,
+        "teacher_text": legacy,
+        "approval_id": signature,
+    }
+    win.destroy()
+    win = desk.exam.open_feedback_review()
+    assert win.teacher_text == legacy and win.stage_edits == {"2": [legacy]}
+    assert "θ" in win.right_text.get("1.0", "end")
+    assert win.adoption_history == [[2, 1, signature]]
+    assert (
+        ui.adopted_student_text(row["feedback_review"], score=row["score"])
+        == "학생에게 θ의 범위를 다시 물어보세요."
+    )
+    win.adopt()
+    assert (
+        row["feedback_review"]["approval_id"] == signature
+        and row["feedback_review"]["teacher_text"] == legacy
+    )

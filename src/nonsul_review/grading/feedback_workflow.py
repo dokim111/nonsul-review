@@ -231,16 +231,14 @@ def _model_key(model):
 def _route(stages, stage, provider, model):
     if provider not in FAMILIES:
         raise ValueError("지원하는 생성 모델의 연결 경로를 선택하세요.")
-    if stage == 1:
+    if stage != 2:
         return
     first = stages[0]
     same_service = FAMILIES[provider] == FAMILIES[first["provider"]]
     first_model, chosen_model = _model_key(first.get("requested_model")), _model_key(model)
     both_named = bool(first_model and chosen_model)
-    if stage == 2 and same_service and (not both_named or first_model == chosen_model):
+    if same_service and (not both_named or first_model == chosen_model):
         raise ValueError("교차검토에는 첫 단계와 다른 모델을 선택하세요.")
-    if stage == 3 and (not same_service or (both_named and first_model != chosen_model)):
-        raise ValueError("세 번째 단계에서는 원안 작성 서비스와 모델을 선택하세요.")
 
 
 def validate_workflow(state, rubric, answer, score, *, roster_names=()):

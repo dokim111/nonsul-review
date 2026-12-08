@@ -52,7 +52,7 @@ def test_plan_scan_preserves_success_on_retry_and_requires_blank_review(
         review = source_ui.PageReview(desk, [path], [doc], lambda _: None)
         assert desk.scan_generation.provider() == "chatgpt-plan"
         if provider == "claude-plan":
-            desk.scan_generation.choice.set("Claude Desktop · Opus 5.5 권장")
+            desk.scan_generation.choice.set("Claude Desktop · Opus 5.5 기본")
         calls = []
 
         def generate(code, instruction, request, *, image):

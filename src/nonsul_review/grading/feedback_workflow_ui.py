@@ -1,16 +1,22 @@
 """Teacher selection and return of cited feedback for one frozen answer."""
 
-import os
 import re
 import tkinter as tk
 from copy import deepcopy
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from tkinter import filedialog, messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
 from uuid import uuid4
 
 from .common import digest
+from .feedback_return import (
+    adopted_student_text,
+    approval_id,
+    load_versions,
+    save_student_file,
+    student_filename,
+    student_text,
+)
 from .feedback_workflow import (
     FAMILIES,
     is_offline_example,
@@ -18,18 +24,23 @@ from .feedback_workflow import (
     run_stage,
     validate_workflow,
 )
+from .generation_preferences import ASTRA_MODEL, CLAUDE_MODEL, CLAUDE_PLAN_MODELS, FABLE_MODEL
 from .plan_connections_ui import connected_plan
 from .providers import GEN
+from .readable_math import readable_math
 from .review_time_ui import ReviewTimeBar
-from .single_generation_ui import ROUTES, SingleGeneration
+from .single_generation_ui import SingleGeneration
 
-STEPS = {1: "단독 초안", 2: "교차 검토", 3: "초안 모델 재검토"}
+ROUTES = {
+    "ChatGPT 개인 구독": "chatgpt-plan",
+    "Claude Desktop 개인 구독": "claude-plan",
+    "Google AI 개인 구독": "google-plan",
+    "OpenAI API": "openai",
+    "Anthropic API": "anthropic",
+    "Gemini API": "gemini",
+}
+STEPS = {1: "단독 초안", 2: "교차 검토", 3: "추가 검토"}
 ACTIONS = {"draft": "새 초안", "keep": "이전 문안 유지", "revise": "수정 제안"}
-
-
-def student_text(comments):
-    """Only the teacher-selected student comments and their source quotations."""
-    return "\n\n".join(f"“{row['quote']}”\n{row['text']}" for row in comments)
 
 
 def preferred_provider(stages):
@@ -67,14 +78,21 @@ def _put(area, text):
     area.configure(state="disabled")
 
 
-def _approval_id(stage, score_hash, edited):
-    return digest(
-        [score_hash, stage["stage"], stage["comments"], stage["instructor_reason"], edited]
-    )
-
-
 def open_feedback_review(
-    desk, rubric, answer, score, saved, existing, *, current, save, caption, case_key, roster_names
+    desk,
+    rubric,
+    answer,
+    score,
+    saved,
+    existing,
+    *,
+    current,
+    save,
+    caption,
+    case_key,
+    roster_names,
+    student=None,
+    question=None,
 ):
     previous = getattr(desk, "feedback_window", None)
     if previous is not None and previous.winfo_exists():
@@ -100,30 +118,24 @@ def open_feedback_review(
     )
     selected = saved.get("adopted_stage") if saved else None
     edited = saved.get("teacher_text") if saved else None
-    if edited is not None and (
-        selected is None or not isinstance(edited, str) or not edited.strip()
-    ):
-        raise ValueError("저장된 강사 편집 문안을 확인하세요.")
-    if selected is not None and (
-        type(selected) is not int
-        or not 1 <= selected <= len(state["stages"])
-        or saved.get("approval_id")
-        != _approval_id(state["stages"][selected - 1], state["score_hash"], edited)
-    ):
-        raise ValueError("저장된 채택 기록이 해당 문안과 다릅니다. 검수 자료를 확인하세요.")
+    edits, records = load_versions(saved, state)
     desk.feedback_window = FeedbackReview(
         desk,
         (rubric, answer, score),
         state,
         selected,
         edited,
+        edits,
+        records,
         history,
         dict(saved.get("edit_versions", {})) if saved else {},
+        saved.get("next_selection") if saved else None,
         current,
         save,
         caption,
         case_key,
         roster_names,
+        student_filename(student, question, case_key),
     )
     if archived:
         desk.feedback_window.ribbon.set(
@@ -140,13 +152,17 @@ class FeedbackReview(tk.Toplevel):
         state,
         adopted,
         edited,
+        stage_edits,
+        adoption_history,
         history,
         edit_versions,
+        next_selection,
         current,
         save,
         caption,
         case_key,
         names,
+        filename,
     ):
         super().__init__(desk.root)
         self.title("첨삭 비교·반환")
@@ -157,13 +173,25 @@ class FeedbackReview(tk.Toplevel):
         self.current, self.save, self.names = current, save, names
         self.case_key, self.adopted_stage, self.pending = case_key, adopted, False
         self.teacher_text, self.prior_versions, self.editing = edited, history, False
-        self.edit_versions = edit_versions
+        self.views = {n: version for n, version, _ in adoption_history}
+        # Old saves had one timer revision per stage; associate it with that stage's adopted text.
+        self.edit_versions = {
+            (f"{key}:{self.views.get(int(key), 0)}" if key.isdigit() else key): value
+            for key, value in edit_versions.items()
+        }
+        self.stage_edits, self.adoption_history = stage_edits, adoption_history
+        self.filename = filename
+        self.defaults_step = None
+        self.saved_selection = next_selection
+
         self.protocol("WM_DELETE_WINDOW", self.request_close)
-        self.selector = SingleGeneration(desk)
+        self.selector = SingleGeneration(desk, routes=ROUTES)
         self.choice = tk.IntVar(self, len(state["stages"]))
         self.ribbon = tk.StringVar(self)
         self.model = tk.StringVar(self)
+        self.variant = tk.StringVar(self)
         self.explanation = tk.StringVar(self)
+        self.summary_reason = tk.StringVar(self)
         self.approval = tk.StringVar(self)
         body = ttk.Frame(self, padding=12)
         body.pack(fill="both", expand=True)
@@ -189,10 +217,12 @@ class FeedbackReview(tk.Toplevel):
         line = ttk.Frame(settings)
         line.pack(fill="x")
         self.selector.chooser(line)
-        self.model_field = ttk.Entry(line, textvariable=self.model, width=23)
+        ttk.Label(line, text="모델").pack(side="left")
+        self.model_field = ttk.Combobox(line, textvariable=self.model, width=22)
+        self.model_field.bind("<<ComboboxSelected>>", self._choose_plan_model)
         self.model_field.pack(side="left", fill="x", expand=True, padx=4)
         self.launch = ttk.Button(line, command=self.launch_stage, style="Primary.TButton")
-        self.launch.pack(side="right")
+        self.launch.pack(side="right", before=self.model_field)
         if self.offline_example:
             line.pack_forget()
         ttk.Label(settings, textvariable=self.ribbon, wraplength=690).pack(anchor="w", pady=(4, 0))
@@ -204,7 +234,7 @@ class FeedbackReview(tk.Toplevel):
         for index, label in STEPS.items():
             radio = ttk.Radiobutton(
                 picks,
-                text=f"{index}단계 · {label}",
+                text=("3차 검토" if index == 3 else f"{index}단계 · {label}"),
                 value=index,
                 variable=self.choice,
                 command=self.show_choice,
@@ -214,6 +244,14 @@ class FeedbackReview(tk.Toplevel):
         if self.prior_versions:
             ttk.Button(picks, text="이전 채점 첨삭", command=self.show_history).pack(side="right")
         ttk.Button(picks, text="문제·기준·답안", command=self.show_source).pack(side="right")
+        revision_bar = ttk.Frame(body)
+        revision_bar.pack(fill="x", pady=(0, 4))
+        ttk.Label(revision_bar, text="문안 버전").pack(side="left")
+        self.versions = ttk.Combobox(
+            revision_bar, textvariable=self.variant, state="readonly", width=23
+        )
+        self.versions.pack(side="left", padx=5)
+        self.versions.bind("<<ComboboxSelected>>", self._pick_version)
         compare = ttk.Panedwindow(body, orient="horizontal")
         compare.pack(fill="both", expand=True, pady=(2, 6))
         self.left = ttk.LabelFrame(compare, padding=5)
@@ -221,10 +259,15 @@ class FeedbackReview(tk.Toplevel):
         compare.add(self.left, weight=1)
         compare.add(self.right, weight=1)
         self.left_text, self.right_text = _area(self.left), _area(self.right)
-        ttk.Label(body, textvariable=self.explanation, wraplength=680).pack(anchor="w", pady=2)
+        reason_line = ttk.Frame(body)
+        reason_line.pack(side="bottom", before=compare, fill="x", pady=2)
+        self.reason_button = ttk.Button(reason_line, text="검토 근거", command=self.show_reason)
+        self.reason_button.pack(side="right")
+        summary = ttk.Label(reason_line, textvariable=self.summary_reason, wraplength=590)
+        summary.pack(fill="x", expand=True, anchor="w")
 
         bottom = ttk.Frame(body)
-        bottom.pack(fill="x", pady=(8, 3))
+        bottom.pack(side="bottom", before=reason_line, fill="x", pady=(8, 3))
         self.adopt_button = ttk.Button(
             bottom, text="선택 문안 채택", command=self.adopt, style="Primary.TButton"
         )
@@ -241,8 +284,14 @@ class FeedbackReview(tk.Toplevel):
         )
         self.timer = None
         if not self.offline_example:
-            self.timer = ReviewTimeBar(body, storage=storage, case_key=case_key, route="manual")
-            self.timer.pack(fill="x", pady=(5, 0))
+            self.timer = ReviewTimeBar(
+                body,
+                storage=storage,
+                case_key=case_key,
+                route="manual",
+                workflow_key=state["score_hash"],
+            )
+            self.timer.pack(side="bottom", before=bottom, fill="x", pady=(5, 0))
         self.trace = desk.status.trace_add("write", self._desk_status)
         self.bind("<Destroy>", self._cleanup, add="+")
         self.refresh()
@@ -250,6 +299,10 @@ class FeedbackReview(tk.Toplevel):
     def request_close(self):
         if self.editing and not self.discard_edits():
             return False
+        if self.current() and not self.offline_example:
+            if self.editing:
+                self._restore_edit_clock()
+            self._persist()
         self.destroy()
         return True
 
@@ -270,41 +323,108 @@ class FeedbackReview(tk.Toplevel):
             self.timer.set_busy(False)
             self.launch.state(["!disabled"])
             self.ribbon.set(message)
-        elif message.startswith("구독 연결"):
+        elif message.startswith("구독 연결") and self.selector.provider() not in GEN:
             self._show_model()
 
     def _show_model(self):
         provider = self.selector.provider()
         if provider in GEN:
+            alternatives = {"openai": (ASTRA_MODEL,), "anthropic": (FABLE_MODEL,)}
+            self.model_field.configure(
+                state="normal", values=(GEN[provider], *alternatives.get(provider, ()))
+            )
             self.model.set(GEN[provider])
-            self.model_field.configure(state="normal")
-        else:
-            call = connected_plan(self.desk, provider)
-            self.model.set(call.model if call else "연결·모델에서 선택")
-            self.model_field.configure(state="readonly")
+            return
+        if provider == "claude-plan":
+            active = getattr(self.desk, "claude_plan_model", CLAUDE_MODEL)
+            self.model_field.configure(state="readonly", values=tuple(CLAUDE_PLAN_MODELS))
+            self.model.set(
+                next(
+                    (label for label, model in CLAUDE_PLAN_MODELS.items() if model == active),
+                    CLAUDE_MODEL,
+                )
+            )
+            return
+        call = connected_plan(self.desk, provider)
+        self.model_field.configure(
+            state="readonly", values=tuple(call.session.catalog) if call else ()
+        )
+        self.model.set(call.model if call else "연결·모델에서 선택")
 
-    def refresh(self):
+    def _choose_plan_model(self, _event):
+        provider = self.selector.provider()
+        if provider in GEN:
+            return
+        model = self.model.get()
+        if provider == "claude-plan":
+            self.desk.claude_plan_model = CLAUDE_PLAN_MODELS[model]
+            active = getattr(self.desk, "claude_plan_session", None)
+            if active and not active.closed:
+                active.preferred_model = self.desk.claude_plan_model
+            return
+        call = connected_plan(self.desk, provider)
+        if not call or model not in call.session.catalog:
+            self._show_model()
+            return
+        if provider == "google-plan":
+            self.desk.google_plan_model = model
+        else:
+            self.desk.chatgpt_plan_model = model
+            if hasattr(self.desk, "chatgpt_model_by_client"):
+                self.desk.chatgpt_model_by_client[call.session.client] = model
+
+    def _restore_model(self, model):
+        if not isinstance(model, str) or not model:
+            return
+        provider = self.selector.provider()
+        if provider in GEN:
+            self.model.set(model)
+            return
+        if provider == "claude-plan":
+            model = next(
+                (label for label, code in CLAUDE_PLAN_MODELS.items() if code == model), model
+            )
+        if model in tuple(self.model_field.cget("values")):
+            self.model.set(model)
+            self._choose_plan_model(None)
+
+    def refresh(self, *, latest=True):
         stages = self.workflow["stages"]
-        provider = preferred_provider(stages)
-        if not self.offline_example:
+        step = len(stages) + 1
+        if not self.offline_example and step <= 3 and self.defaults_step != step:
+            self.defaults_step = step
+            provider = preferred_provider(stages)
             self.selector.choice.set(
                 next(label for label, value in ROUTES.items() if value == provider)
             )
-        if len(stages) == 2 and provider in GEN and stages[0].get("requested_model"):
-            self.model.set(stages[0]["requested_model"])
-        self.choice.set(len(stages))
+            if step == 3:
+                self._restore_model(stages[0].get("requested_model"))
+            pref = self.saved_selection
+            if (
+                isinstance(pref, dict)
+                and pref.get("step") == step
+                and pref.get("provider") in ROUTES.values()
+            ):
+                self.selector.choice.set(
+                    next(label for label, value in ROUTES.items() if value == pref["provider"])
+                )
+                self._restore_model(pref.get("model"))
+            self.saved_selection = None
+        if latest:
+            self.choice.set(len(stages))
         for number, button in enumerate(self.picks, 1):
             button.state(["!disabled"] if number <= len(stages) else ["disabled"])
-        step = len(stages) + 1
         self.launch.configure(
-            text=f"{step}단계 · {STEPS[step]} 요청" if step <= 3 else "3단계 완료"
+            text=("3차 검토 요청" if step == 3 else f"{step}단계 · {STEPS[step]} 요청")
+            if step <= 3
+            else "3단계 완료"
         )
         self.launch.state(["!disabled"] if step <= 3 else ["disabled"])
         self.ribbon.set(
             {
-                1: "권장 경로는 Opus 5.5 초안 → Sol 6.2 교차 검토입니다. 초안 한 번으로 마칠 수 있습니다.",
+                1: "기본 연결은 Claude 개인 구독입니다. 모델과 경로를 선택한 뒤 이 답안의 초안 한 건을 요청하세요.",
                 2: "필요한 경우 현재 답안의 초안을 다른 모델에 보냅니다.",
-                3: "현재 답안만 초안 모델에 새로 요청합니다. 실제 모델 ID를 제공하지 않는 연결은 초안을 작성한 서비스로 새 요청을 보냅니다.",
+                3: "초안의 연결을 기본으로 표시합니다. 3차를 맡길 다른 모델이나 구독·API 경로를 직접 선택할 수 있습니다.",
                 4: "세 문안을 비교한 뒤 학생에게 돌려줄 문안을 선택하세요.",
             }[step]
         )
@@ -313,6 +433,12 @@ class FeedbackReview(tk.Toplevel):
             self.ribbon.set(
                 "1단계와 2단계를 눌러 원문과 첨삭을 비교하세요. 계정 연결과 외부 호출 없이 채택·편집·저장을 연습합니다."
             )
+        self.show_choice()
+
+    def _pick_version(self, _event=None):
+        if self.editing or self.versions.current() < 0:
+            return
+        self.views[self.choice.get()] = self.versions.current()
         self.show_choice()
 
     def show_choice(self):
@@ -328,16 +454,23 @@ class FeedbackReview(tk.Toplevel):
             self.right_text,
             student_text(stage["comments"]) if stage else "단독 초안을 요청하면 이곳에 표시됩니다.",
         )
-        if chosen and chosen == self.adopted_stage and self.teacher_text:
+        edits = self.stage_edits.get(str(chosen), [])
+        version = self.views.get(chosen, len(edits))
+        self.versions.configure(
+            values=["모델 원문", *(f"강사 편집 {i}" for i in range(1, len(edits) + 1))],
+            state="readonly" if edits else "disabled",
+        )
+        self.versions.current(version)
+        if stage and version:
             self.left.configure(text=f"모델 원문 · {chosen}단계")
             _put(self.left_text, student_text(stage["comments"]))
-            self.right.configure(text=f"반환 문안 · 강사 편집 · {chosen}단계")
-            _put(self.right_text, self.teacher_text)
+            self.right.configure(text=f"강사 편집 {version} · {chosen}단계")
+            _put(self.right_text, readable_math(edits[version - 1]))
         reason = ""
         if stage:
             model = (
                 stage.get("response_model")
-                or f"{stage.get('requested_model') or '미제공'} (요청 모델)"
+                or f"{stage.get('requested_model') or '미제공'} (요청 모델 · 실제 응답 모델 미확인)"
             )
             if self.offline_example:
                 model = "고정 예시 · 실제 모델 호출 없음"
@@ -345,6 +478,10 @@ class FeedbackReview(tk.Toplevel):
             if stage["instructor_review"]:
                 reason += f"\n강사 확인 필요 · {stage['instructor_reason']}"
         self.explanation.set(reason)
+        self.reason_button.state(["!disabled"] if reason else ["disabled"])
+        priority = "강사 확인 필요 · " if stage and stage["instructor_review"] else ""
+        snippet = " ".join(reason.split())
+        self.summary_reason.set(priority + (snippet[:105] + "…" if len(snippet) > 105 else snippet))
         self.edit_button.state(["!disabled"] if stage else ["disabled"])
         self.edit_button.configure(text="강사 문안 편집")
         self.adopt_button.configure(text="선택 문안 채택")
@@ -364,13 +501,28 @@ class FeedbackReview(tk.Toplevel):
         if not route or not route[0].isalnum():
             route = "route-" + digest([r["provider"] for r in rows])[:12]
         times = [r["elapsed_seconds"] for r in rows]
-        self.timer.set_context(
-            self.case_key,
-            route,
-            revision=digest([rows, self.edit_versions.get(str(chosen))]),
-            machine_revision=digest(rows),
-            machine_seconds=sum(times) if times and all(v is not None for v in times) else None,
-        )
+        # A review of another variant has its own human time but shares its generation ID.
+        k = f"{chosen}:{version}"
+        machine = sum(times) if times and all(v is not None for v in times) else None
+
+        def select_clock():
+            self.timer.set_context(
+                self.case_key,
+                route,
+                revision=digest(
+                    [rows, self.edit_versions.get(k, None if not version else f"v{version}")]
+                ),
+                machine_revision=digest(rows),
+                machine_seconds=machine,
+            )
+
+        select_clock()
+        displayed = edits[version - 1] if version else None
+        if self.timer.is_returnable and (
+            chosen != self.adopted_stage or displayed != self.teacher_text
+        ):
+            self.edit_versions[k] = uuid4().hex
+            select_clock()
 
     def _valid(self):
         return bool(self.winfo_exists() and self.current())
@@ -379,7 +531,9 @@ class FeedbackReview(tk.Toplevel):
         key = None
         if self.adopted_stage:
             row = self.workflow["stages"][self.adopted_stage - 1]
-            key = _approval_id(row, self.workflow["score_hash"], self.teacher_text)
+            key = approval_id(row, self.workflow["score_hash"], self.teacher_text)
+        pref = {"step": len(self.workflow["stages"]) + 1, "provider": self.selector.provider()}
+        pref["model"] = self.model.get().strip()
         self.save(
             {
                 "workflow": self.workflow,
@@ -387,7 +541,10 @@ class FeedbackReview(tk.Toplevel):
                 "approval_id": key,
                 "teacher_text": self.teacher_text,
                 "prior_versions": self.prior_versions,
-                "edit_versions": self.edit_versions,
+                "edit_versions": deepcopy(self.edit_versions),
+                "stage_edits": deepcopy(self.stage_edits),
+                "adoption_history": deepcopy(self.adoption_history),
+                "next_selection": pref if self.defaults_step == pref["step"] else None,
             }
         )
 
@@ -409,10 +566,15 @@ class FeedbackReview(tk.Toplevel):
 
         def confirm(chosen, model):
             route = "개발자 API" if chosen in GEN else "개인 구독"
+            retention = (
+                "\nFable 5.2 API는 Anthropic의 30일 데이터 보관 조건을 적용합니다."
+                if chosen == "anthropic" and model == FABLE_MODEL
+                else ""
+            )
             if not valid() or not messagebox.askyesno(
                 "현재 답안 한 건",
                 f"{route} · {model}\n{step}단계 {STEPS[step]}를 요청할까요?"
-                "\n문제·채점기준·해당 답안과 이 단계에 필요한 이전 문안을 보냅니다.",
+                "\n문제·채점기준·해당 답안과 이 단계에 필요한 이전 문안을 보냅니다." + retention,
                 parent=self,
             ):
                 return False
@@ -426,13 +588,16 @@ class FeedbackReview(tk.Toplevel):
             if not self.winfo_exists():
                 return
             self.pending = False
-            self.timer.set_busy(False)
             if not valid():
+                self.timer.pause()
+                self.timer.set_busy(False)
+
                 self.ribbon.set("답안이나 채점 결과가 변경됐습니다. 현재 답안에서 다시 여세요.")
                 return
             self.workflow = state
             self._persist()
             self.refresh()
+            self.timer.set_busy(False)
             self.desk.status.set(f"{step}단계 첨삭이 준비되었습니다.")
 
         try:
@@ -487,8 +652,12 @@ class FeedbackReview(tk.Toplevel):
                 lines.append(f"{step['stage']}단계 · {name}\n" + student_text(step["comments"]))
             if bundle.get("adopted_stage"):
                 lines.append(f"이전 채택 · {bundle['adopted_stage']}단계")
-            if bundle.get("teacher_text"):
-                lines.append("이전 강사 편집\n" + bundle["teacher_text"])
+            versions, _ = load_versions(bundle, old)
+            for number, texts in versions.items():
+                lines.extend(
+                    f"{number}단계 강사 편집 {i}\n{readable_math(text)}"
+                    for i, text in enumerate(texts, 1)
+                )
         candidate = self.reusable_version()
         if candidate:
 
@@ -527,6 +696,8 @@ class FeedbackReview(tk.Toplevel):
         workflow = {**self.workflow, "stages": deepcopy(candidate["workflow"]["stages"])}
         validate_workflow(workflow, *self.inputs, roster_names=self.names)
         self.workflow = workflow
+        self.stage_edits, old_changes = load_versions(candidate, candidate["workflow"])
+        self.views = {n: index for n, index, _ in old_changes}
         self._persist()
         self.refresh()
         previous = candidate.get("adopted_stage")
@@ -536,11 +707,22 @@ class FeedbackReview(tk.Toplevel):
             if candidate.get("teacher_text"):
                 self.edit_or_cancel()
                 self.right_text.delete("1.0", "end")
-                self.right_text.insert("1.0", candidate["teacher_text"])
+                self.right_text.insert("1.0", readable_math(candidate["teacher_text"]))
         self.ribbon.set(
             "등급과 배점이 같은 이전 첨삭을 불러왔습니다. 현재 점수에서 다시 검토·채택하세요."
         )
         return True
+
+    def show_reason(self):
+        if not self.explanation.get():
+            return
+        window = tk.Toplevel(self)
+        window.title("선택 문안의 검토 근거")
+        window.geometry("570x310")
+        if self.timer is not None:
+            self.timer.include_window(window)
+        _put(_area(window), self.explanation.get())
+        return window
 
     def show_source(self):
         rubric, answer, _score = self.inputs
@@ -569,6 +751,12 @@ class FeedbackReview(tk.Toplevel):
             "편집 취소", "작성 중인 강사 수정 내용을 취소할까요?", parent=self
         )
 
+    def _restore_edit_clock(self):
+        if self.had_edit_clock:
+            self.edit_versions[self.edit_clock_key] = self.old_edit_version
+        else:
+            self.edit_versions.pop(self.edit_clock_key, None)
+
     def edit_or_cancel(self):
         if self.pending or self.desk.busy or not self._valid() or not self.choice.get():
             return
@@ -576,16 +764,15 @@ class FeedbackReview(tk.Toplevel):
             if not self.discard_edits():
                 return
             self.editing = False
-            if self.old_edit_version is None:
-                self.edit_versions.pop(str(self.choice.get()), None)
-            else:
-                self.edit_versions[str(self.choice.get())] = self.old_edit_version
+            self._restore_edit_clock()
             self.refresh_selection()
             self.ribbon.set("편집을 취소했습니다.")
             return
-        key = str(self.choice.get())
+        key = self.edit_clock_key = f"{self.choice.get()}:{self.versions.current()}"
+        self.had_edit_clock = key in self.edit_versions
         self.old_edit_version = self.edit_versions.get(key)
-        if self.timer is not None and self.timer.clock.record()["ready"]:
+        self.edit_after_return = self.timer is not None and self.timer.is_returnable
+        if self.edit_after_return:
             self.edit_versions[key] = uuid4().hex
             self.show_choice()
         self.edit_start = self.right_text.get("1.0", "end-1c")
@@ -596,15 +783,12 @@ class FeedbackReview(tk.Toplevel):
         self.right_text.focus_set()
         self.edit_button.configure(text="편집 취소")
         self.adopt_button.configure(text="편집 문안 채택")
-        for b in [*self.picks, self.export_button, self.launch]:
+        for b in [*self.picks, self.versions, self.export_button, self.launch]:
             b.state(["disabled"])
         self.ribbon.set("오른쪽에서 최종 문안을 고친 뒤 채택하세요. 원래 모델 문안은 보존됩니다.")
 
     def refresh_selection(self):
-        selected = self.choice.get()
-        self.refresh()
-        self.choice.set(selected)
-        self.show_choice()
+        self.refresh(latest=False)
 
     def adopt(self):
         if self.pending or self.desk.busy or not self._valid() or not self.choice.get():
@@ -618,19 +802,52 @@ class FeedbackReview(tk.Toplevel):
             parent=self,
         ):
             return
-        edited = self.right_text.get("1.0", "end-1c") if self.editing else None
+        variants = self.stage_edits.get(str(number), [])
+        index = self.versions.current()
+        old_text = variants[index - 1] if index else None
+        edited = self.right_text.get("1.0", "end-1c") if self.editing else old_text
         if self.editing and not edited.strip():
             self.ribbon.set("학생에게 반환할 문안을 입력하세요.")
             return
-        if not self.editing and number == self.adopted_stage:
-            edited = self.teacher_text
-        if edited == student_text(row["comments"]):
+        if self.editing and edited == self.edit_start:
+            edited = old_text
+        if self.editing and old_text is None and edited == student_text(row["comments"]):
             edited = None
+        if self.adopted_stage and (number != self.adopted_stage or edited != self.teacher_text):
+            former = f"{self.adopted_stage}단계 " + (
+                "강사 편집" if self.teacher_text is not None else "모델 원문"
+            )
+            next_name = f"{number}단계 " + ("강사 편집" if edited is not None else "모델 원문")
+            if not messagebox.askyesno(
+                "반환 문안 변경",
+                f"현재 채택한 {former}에서 {next_name}으로 바꿀까요?"
+                "\n이전에 채택한 강사 편집판은 문안 버전에 보관됩니다.",
+                parent=self,
+            ):
+                return
         if not self._valid():
             self.ribbon.set("채점 결과가 바뀌었습니다. 해당 답안을 다시 여세요.")
             return
         if self.timer is not None:
             self.timer.mark_returnable()
+        prior_index = index
+        if edited is not None and edited not in variants:
+            self.stage_edits.setdefault(str(number), []).append(edited)
+        index = self.stage_edits[str(number)].index(edited) + 1 if edited is not None else 0
+        if self.editing and self.timer is not None and self.timer.enabled and index != prior_index:
+            # Time already spent writing the new variant belongs to its newly confirmed version.
+            active = self.edit_versions.get(
+                self.edit_clock_key, None if not prior_index else f"v{prior_index}"
+            )
+            if self.edit_after_return:
+                self._restore_edit_clock()
+            else:
+                self.edit_versions[self.edit_clock_key] = uuid4().hex
+            self.edit_versions[f"{number}:{index}"] = active
+        self.views[number] = index
+        stamp = [number, index, approval_id(row, self.workflow["score_hash"], edited)]
+        if not self.adoption_history or self.adoption_history[-1] != stamp:
+            self.adoption_history.append(stamp)
         self.adopted_stage, self.teacher_text, self.editing = number, edited, False
         self._persist()
         self.refresh_selection()
@@ -641,27 +858,26 @@ class FeedbackReview(tk.Toplevel):
         if not self._valid() or not self.adopted_stage or self.pending or self.editing:
             self.ribbon.set("현재 답안에서 반환할 문안을 먼저 채택하세요.")
             return
-        area = self.workflow["stages"][self.adopted_stage - 1]
         name = filedialog.asksaveasfilename(
             parent=self,
             defaultextension=".md",
-            initialfile="학생_첨삭.md",
+            initialfile=self.filename,
             filetypes=[("Markdown", "*.md"), ("텍스트", "*.txt")],
         )
         if not name or not self._valid():
             return
-        path = Path(name)
-        temp = None
+        bundle = {
+            "workflow": self.workflow,
+            "adopted_stage": self.adopted_stage,
+            "teacher_text": self.teacher_text,
+            "approval_id": self.adoption_history[-1][2],
+        }
+        text = adopted_student_text(bundle, score=self.inputs[2])
+        if text is None:
+            self.ribbon.set("현재 채점 결과에서 문안을 다시 채택하세요.")
+            return
         try:
-            with NamedTemporaryFile(
-                mode="w", encoding="utf-8", dir=path.parent, delete=False
-            ) as out:
-                temp = Path(out.name)
-                out.write((self.teacher_text or student_text(area["comments"])) + "\n")
-            os.replace(temp, path)
+            path = save_student_file(name, text)
             self.ribbon.set(f"채택한 학생용 문안을 저장했습니다 · {path.name}")
-        except OSError as exc:
+        except (ValueError, OSError) as exc:
             messagebox.showerror("저장 실패", str(exc), parent=self)
-        finally:
-            if temp:
-                temp.unlink(missing_ok=True)

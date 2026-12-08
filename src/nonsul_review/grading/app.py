@@ -615,6 +615,7 @@ class GradingDesk:
             current=current,
             save=lambda bundle: setattr(self, "feedback_review", bundle),
             caption="한 답안",
+            question=rubric.get("id") or rubric["problem"].splitlines()[0],
             case_key=digest([rubric, answer]),
             roster_names=(),
         )
@@ -697,8 +698,10 @@ def main(argv=None):
             from jwt.algorithms import get_default_algorithms
 
             from .auto_pipeline import run_auto_exam
+            from .exam import demo_exam
             from .exam_input import preview_png, read_exam_file
             from .exam_pdf_export import save_student_pdfs
+            from .student_pdf import save_return_pdfs
 
             if "RS256" not in get_default_algorithms():
                 raise RuntimeError("ChatGPT sign-in requires the bundled RSA verification backend")
@@ -717,6 +720,14 @@ def main(argv=None):
                 with pdfium.PdfDocument(output / "001_S01.pdf") as student_pdf:
                     if len(student_pdf) != 1:
                         raise RuntimeError("Student PDF export check failed")
+                exam, result = demo_exam()
+                student = "가상 학생"
+                returns = save_return_pdfs(folder, {student: exam}, {student: result})
+                (returned_pdf,) = returns.glob("*.pdf")
+                pages = read_exam_file(returned_pdf)["pages"]
+                text = "".join("".join(page["text"] for page in pages).split())
+                if "가상학생" not in text or "채점제안" not in text:
+                    raise RuntimeError("Bundled return PDF did not retain its Korean text")
                 # Exercise the new bundled workflow without credentials or network calls.
                 desk.exam.auto_class()
                 root.update()

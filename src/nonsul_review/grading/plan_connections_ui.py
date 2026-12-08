@@ -6,7 +6,7 @@ import webbrowser
 from tkinter import messagebox, ttk
 
 from . import plan_connections as settings
-from .generation_preferences import CLAUDE_MODEL, HOST_SELECTION
+from .generation_preferences import CLAUDE_MODEL, CLAUDE_PLAN_MODELS
 
 LABELS = {"chatgpt-plan": "ChatGPT", "google-plan": "Google AI", "claude-plan": "Claude Desktop"}
 
@@ -17,13 +17,17 @@ def connected_plan(desk, provider):
 
         session = getattr(desk, "chatgpt_plan_session", None)
         model = getattr(desk, "chatgpt_plan_model", None)
-        return PlanGenerator(session, model) if session and session.access and model else None
+        if session and session.access and model in session.catalog:
+            return PlanGenerator(session, model)
+        return None
     if provider == "google-plan":
         from .google_plan import GoogleGenerator
 
         session = getattr(desk, "google_plan_session", None)
         model = getattr(desk, "google_plan_model", None)
-        return GoogleGenerator(session, model) if session and session.connected and model else None
+        if session and session.connected and model in session.catalog:
+            return GoogleGenerator(session, model)
+        return None
     if provider == "claude-plan":
         session = getattr(desk, "claude_plan_session", None)
         return session.generator() if session and not session.closed else None
@@ -241,18 +245,20 @@ def _claude(desk, parent, on_ready):
         body,
         "공식 Claude Desktop에 채점실 도구를 등록합니다. 실행할 때 Claude 대화에서 한 회차의 작업을 시작하면 결과가 자동으로 채점실에 돌아옵니다.",
     )
-    preferred = tk.StringVar(win, getattr(desk, "claude_plan_model", CLAUDE_MODEL))
+    selected = getattr(desk, "claude_plan_model", CLAUDE_MODEL)
+    label = next((k for k, v in CLAUDE_PLAN_MODELS.items() if v == selected), CLAUDE_MODEL)
+    preferred = tk.StringVar(win, label)
     ttk.Label(body, text="Claude 대화에서 사용할 모델").pack(anchor="w")
     ttk.Combobox(
         body,
         name="claude_model",
         textvariable=preferred,
         state="readonly",
-        values=(CLAUDE_MODEL, HOST_SELECTION),
+        values=tuple(CLAUDE_PLAN_MODELS),
     ).pack(fill="x")
     _explain(
         body,
-        "권장 모델은 Opus 5.5입니다. 공식 Claude Desktop 대화의 모델 메뉴에서 직접 선택하세요. 채점실은 실제 응답 모델 ID를 확인할 수 없습니다.",
+        "기본 선택은 Opus 5.5입니다. 공식 Claude Desktop 대화의 모델 메뉴에서 직접 선택하세요. 채점실은 실제 응답 모델 ID를 확인할 수 없습니다.",
     )
     notice = tk.StringVar(win)
 
@@ -317,7 +323,7 @@ def _claude(desk, parent, on_ready):
             active = getattr(desk, "claude_plan_session", None)
             if active is None or active.closed:
                 active = ClaudeHostSession()
-            active.preferred_model = desk.claude_plan_model = preferred.get()
+            active.preferred_model = desk.claude_plan_model = CLAUDE_PLAN_MODELS[preferred.get()]
             desk.claude_plan_session = active
             gen = active.generator()
         except (OSError, ValueError) as e:
@@ -360,14 +366,16 @@ def copy_prompt(widget, prompt):
 def show_claude_handoff(desk, parent, session):
     """A modeless window leaves the running exam's progress/cancel controls accessible."""
     old = getattr(desk, "claude_handoff", None)
+    if session.closed:
+        if old and old[0] is session and old[1].winfo_exists():
+            old[1].destroy()
+        return None
     if old and old[0] is session and old[1].winfo_exists():
         old[1].deiconify()
         old[1].lift()
         return old[1]
     if old and old[1].winfo_exists():
         old[1].destroy()
-    if session.closed:
-        return None
     win = tk.Toplevel(parent)
     win.title("Claude에서 이 회차 시작")
     win.transient(parent)

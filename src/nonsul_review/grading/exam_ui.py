@@ -1134,8 +1134,8 @@ class ExamWorkspace:
         self.replace(self.evidence, text, True)
 
     def open_feedback_review(self):
-        from .common import digest
         from .feedback_workflow_ui import open_feedback_review
+        from .review_pilot import exam_case_key
 
         self.current()
         row, _, _ = self.selected_item()
@@ -1166,7 +1166,9 @@ class ExamWorkspace:
             current=current,
             save=lambda bundle: row.update(feedback_review=bundle),
             caption=f"{student} · {qid}",
-            case_key=digest([student, qid, row["problem"], row["answer"]]),
+            student=student,
+            question=qid,
+            case_key=exam_case_key(student, row),
             roster_names=tuple(self.students),
         )
 

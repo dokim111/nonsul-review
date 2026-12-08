@@ -29,6 +29,20 @@
 
 [Google 공식 Antigravity 설치](https://antigravity.google/download) · [다른 앱에서 쓰는 ACP 연결](https://antigravity.google/docs/ide/extensions/acp/) · [Antigravity 이용 조건](https://antigravity.google/terms)
 
+## 채점한 문항에 구독으로 여러 단계 첨삭하기
+
+**시험 결과 → 학생·문항 선택 → 선택 문항 첨삭·반환**을 엽니다. 한 답안 화면에서는 **채점과 검수 → 첨삭 비교·반환**을 선택합니다.
+
+| 단계 | 구독으로 실행하는 예 |
+|---|---|
+| 1단계 초안 | Claude Desktop 구독을 고르고 공식 Claude 대화에서 Opus를 선택한 뒤 시작 문구를 보냅니다. |
+| 2단계 교차 검토 | ChatGPT 개인 구독과 계정에서 제공하는 Sol을 선택합니다. 앱에 앞 단계 문안과 새 문안이 함께 남습니다. |
+| 선택 3차 검토 | 초안 계정이 먼저 표시됩니다. Sol이나 Opus를 다시 선택하거나 다른 지원 모델·연결로 바꿀 수 있습니다. 새 Claude 작업을 시작할 때는 화면에 나온 시작 문구를 사용하세요. |
+
+**Astra와 Fable.** ChatGPT 구독으로는 로그인한 계정에 Astra가 표시될 때 선택할 수 있습니다. Claude 구독으로는 연결 설정에서 Fable을 고르고 공식 대화의 모델 메뉴에서도 Fable을 선택하세요. 예를 들어 Fable 초안을 Astra로 검토하고, 3차에서 Fable이나 다른 모델을 고를 수 있습니다. 해당 단계의 **연결 경로 → OpenAI API**와 **모델 → gpt-6.2-astra**, 또는 **연결 경로 → Anthropic API**와 **모델 → claude-fable-5-2**로도 실행할 수 있습니다. 이 경우 해당 API 계정에 모델 접근 권한이 필요합니다. Anthropic은 Fable 5.2 API 사용에 30일 보관 조건을 안내합니다. [Astra 모델](https://developers.openai.com/api/docs/models/gpt-6.2-astra) · [Fable API 이용 조건](https://platform.claude.com/docs/en/models/fable-5-2/whats-new-fable-5-2)
+
+순서를 Sol → Opus → Sol로 바꾸어도 각 단계는 그때 고른 계정을 씁니다. 앱은 선택한 연결과 요청한 모델을 기록합니다. Claude Desktop이 실제 응답 모델 ID를 제공하지 않으면 **미확인**으로 기록합니다. 개인 플랜에서 쓸 수 있는 모델과 잔여 한도는 각 계정에 따릅니다. 구독 요청이 중단돼도 다른 모델이나 유료 API로 자동 재전송하지 않습니다. API로 한 단계만 실행하고 싶다면 해당 단계의 **· API** 연결을 직접 선택하세요.
+
 ## 판단 경로와 결과 해석
 
 | 점수 판단 방법 | 계정 | 결과 |

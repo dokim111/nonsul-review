@@ -2,6 +2,7 @@ include README.md LICENSE pyproject.toml CHANGELOG.md CONTRIBUTING.md
 include .env.example .gitignore
 include *.command
 recursive-include src/nonsul_review *.py *.txt *.json *.md
+include src/nonsul_review/grading/fonts/grading-desk-sans.ttf
 recursive-include examples *.yaml *.md *.json
 recursive-include docs *.md
 include docs/images/grading-app-demo.png
