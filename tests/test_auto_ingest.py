@@ -234,3 +234,97 @@ def test_transcription_final_number_advisory(written, transcript, expected_notic
     from nonsul_review.grading.transcript_numbers import final_number_notice
 
     assert bool(final_number_notice(written, transcript)) == expected_notice
+
+
+def test_model_blank_stays_on_original_page_until_review_even_from_old_cache(tmp_path):
+    import json
+
+    from nonsul_review.grading.auto_pipeline import save_page_override
+
+    paper, _, guide = files(tmp_path, paper="Q1 (2점)\n답을 설명하라.")
+    pdf = tmp_path / "scan.pdf"
+    pages = [Image.new("RGB", (160, 200), "white") for _ in range(2)]
+    ImageDraw.Draw(pages[0]).text((10, 10), "name: A / Q1", fill="black")
+    ImageDraw.Draw(pages[1]).text((10, 10), "x = 4", fill="#aaa")
+    pages[0].save(pdf, "PDF", save_all=True, append_images=pages[1:])
+    calls, cache = [], {}
+
+    def fake(_provider, _task, packet, image):
+        n = packet["page"]
+        calls.append(n)
+        return {
+            **packet,
+            "blank": n == 2,
+            "uncertain": False,
+            "text": "이름: A\nQ1\nx를 구한다." if n == 1 else "",
+            "roster": {
+                "student_name": "A" if n == 1 else None,
+                "role": "start" if n == 1 else "unknown",
+                "uncertain": False,
+            },
+        }, {}
+
+    def read(**kwargs):
+        return ingest(
+            paper,
+            pdf,
+            guide,
+            model="fixture",
+            generate_fn=fake,
+            cache=cache,
+            pages_per_student=2,
+            **kwargs,
+        )
+
+    def assert_hold(result):
+        page = result["documents"]["answer"]["pages"][1]
+        assert page["status"] == "review" and not page["confirmed_blank"]
+        assert page["number"] == 2 and 2 not in result["excluded"]
+        assert result["holds"]["A"]["Q1"]
+        assert result["exams"]["A"]["questions"][0]["auto_hold_reasons"]
+        return page
+
+    first = read()
+    candidate = assert_hold(first)
+    assert candidate["blank_candidate"] and calls == [1, 2]
+    # v0.1.6 saved a confident blank as an exclusion. Restoring does not resend it.
+    previous = cache["auto_pages"][candidate["request_id"]]
+    previous.pop("blank_candidate")
+    previous.update(status="excluded", confirmed_blank=True, note="전사 모델이 백지로 표시")
+    assert_hold(read())
+    restored = deepcopy(first["documents"])
+    restored["answer"]["pages"][1] = previous
+    assert_hold(read(documents=restored))
+
+    (tmp_path / "transcripts.json").write_text(json.dumps(restored), encoding="utf-8")
+    with pytest.raises(ValueError, match="원본 쪽"):
+        save_page_override(tmp_path, "answer", 2, exclude=True)
+    assert not (tmp_path / "overrides.json").exists()
+
+    save_page_override(tmp_path, "answer", 2, source_checked=True, exclude=True)
+    accepted = read(overrides=json.loads((tmp_path / "overrides.json").read_text()))
+    assert accepted["excluded"] == [2] and not accepted["holds"]["A"]
+    confirmed = accepted["documents"]["answer"]["pages"][1]
+    assert confirmed["source"] == "manual_review" and confirmed["reviewed"]
+    assert (
+        confirmed["confirmed_blank"]
+        and confirmed["before_manual"]["source"] == "auto_transcription"
+    )
+    assert read(documents=accepted["documents"])["excluded"] == [2]
+
+    corrected = read(overrides={"answer": {"2": {"student": "A", "text": "Q1\nx=4"}}})
+    assert corrected["page_groups"]["A"] == [1, 2] and not corrected["holds"]["A"]
+    assert "x=4" in corrected["exams"]["A"]["questions"][0]["answer"]
+    assert calls == [1, 2]
+
+
+def test_empty_question_opens_its_own_page(tmp_path):
+    paths = files(
+        tmp_path,
+        paper="Q1 (1점)\n첫 문항\nQ2 (2점)\n둘째 문항",
+        answers="이름: A\nQ1\n풀이\f이름: A\nQ2",
+    )
+    result = ingest(*paths)
+    issues = [i for i in result["unresolved"] if i.get("question") == "Q2"]
+    assert [i["page"] for i in issues] == [2]
+    assert result["holds"]["A"]["Q2"]

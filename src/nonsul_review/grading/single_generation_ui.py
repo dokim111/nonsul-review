@@ -63,18 +63,26 @@ class SingleGeneration:
             self.desk, parent.winfo_toplevel(), provider, remember
         )
 
-    def run(self, name, work, ready, *, valid, parent=None, confirm=None):
+    def run(self, name, work, ready, *, valid, parent=None, confirm=None, api_model=None):
         if self.desk.busy or not valid():
             return
         owner = parent or self.desk.root
         provider = self.provider()
         if provider in GEN:
-            if confirm and not confirm(provider, GEN[provider]):
+            model = api_model or GEN[provider]
+            if confirm and not confirm(provider, model):
                 return
+            custom = None
+            if api_model:
+
+                def custom(p, task, data):
+                    return generate(p, task, data, model=model)
+
+                custom.model = model
             self.desk.start(
-                f"{name} · 개발자 API · {GEN[provider]}",
+                f"{name} · 개발자 API · {model}",
                 provider,
-                lambda: work(provider, None),
+                lambda: work(provider, custom),
                 ready,
             )
             return

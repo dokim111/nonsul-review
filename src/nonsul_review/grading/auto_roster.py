@@ -7,7 +7,7 @@ import unicodedata
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 
-from .exam_input import _unreadable
+from .exam_input import _unreadable, needs_blank_review
 from .student_list import IdentityIndex, display, split_label
 
 LABEL = re.compile(
@@ -84,7 +84,8 @@ def _fields(text):
 
 
 def _sheet(page):
-    s = Sheet(page["number"], excluded=page.get("status") == "excluded")
+    blank_candidate = needs_blank_review(page)
+    s = Sheet(page["number"], excluded=page.get("status") == "excluded" and not blank_candidate)
     if s.excluded:
         s.blank = page.get("confirmed_blank") is True and not (page.get("text") or "").strip()
         return s
@@ -92,6 +93,9 @@ def _sheet(page):
     verified = page.get("verified_student")
     if isinstance(verified, str) and verified.strip():
         s.verified = verified.strip()
+    if blank_candidate:
+        s.issue = "백지 후보입니다. 원본에서 풀이 유무를 확인하세요."
+        return s
     if not isinstance(meta, dict) or not isinstance(text, str):
         s.issue = "쪽 인식 자료를 확인하세요."
         return s

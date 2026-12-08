@@ -24,6 +24,17 @@ def _record(number, text, source, status, note=""):
     return {"number": number, "text": text, "source": source, "status": status, "note": note}
 
 
+def needs_blank_review(page):
+    """Recognize a model's empty-page suggestion, including older saved responses."""
+    if page.get("reviewed") is True or (page.get("text") or "").strip():
+        return False
+    return (
+        page.get("blank_candidate") is True
+        or page.get("confirmed_blank") is True
+        or page.get("source") == "auto_transcription"
+    )
+
+
 def _dependencies():
     try:
         import pypdfium2 as pdfium

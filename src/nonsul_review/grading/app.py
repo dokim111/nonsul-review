@@ -110,6 +110,7 @@ class GradingDesk:
         self.keys = {}
         self.rubric = self.score = self.feedback = None
         self.edits = {}
+        self.feedback_review = None
         self.binding = self.answer_binding = None
         self.busy = False
         self.messages = Queue()
@@ -181,6 +182,12 @@ class GradingDesk:
         outputs = ttk.Frame(result)
         outputs.pack(side="bottom", before=review, fill="x")
         self.single.chooser(outputs)
+        workflow_bar = ttk.Frame(result)
+        workflow_bar.pack(side="bottom", before=outputs, fill="x", pady=3)
+        self.button(workflow_bar, "첨삭 비교·반환", self.open_feedback_review, primary=True)
+        ttk.Label(workflow_bar, text="단독 초안 · 교차 검토 · 선택한 문안 저장").pack(
+            side="left", padx=4
+        )
         self.button(outputs, "학생 피드백", self.generate_feedback)
         self.button(outputs, "첨삭 상담", self.single.consultation)
         self.button(outputs, "결과 JSON 저장", self.export)
@@ -308,9 +315,17 @@ class GradingDesk:
             self.set_score(None)
 
     def set_score(self, score):
+        same_source = (
+            score
+            and self.score
+            and score.get("rubric_hash") == self.score.get("rubric_hash")
+            and score.get("answer_hash") == self.score.get("answer_hash")
+        )
         self.score = score
         self.answer_binding = self.text("answer") if score else None
-        self.feedback = None
+        if not same_source:
+            self.feedback = None
+            self.feedback_review = None
         self.edits = {}
         self.render()
 
@@ -573,6 +588,37 @@ class GradingDesk:
         self.set_score(result)
         self.status.set("강사 검수를 확정했습니다.")
 
+    def open_feedback_review(self):
+        from .feedback_workflow_ui import open_feedback_review
+
+        self.invalidate()
+        if not self.score or not self.rubric or self.edits:
+            raise ValueError("먼저 채점 결과를 열고, 수정 중인 점수를 확정하세요.")
+        rubric, answer, score = self.rubric, self.text("answer"), self.score
+
+        def current():
+            return (
+                self.score is score
+                and self.rubric is rubric
+                and not self.edits
+                and self.text("answer") == answer
+                and self.signature() == self.binding
+            )
+
+        return open_feedback_review(
+            self,
+            rubric,
+            answer,
+            score,
+            self.feedback_review,
+            self.feedback,
+            current=current,
+            save=lambda bundle: setattr(self, "feedback_review", bundle),
+            caption="한 답안",
+            case_key=digest([rubric, answer]),
+            roster_names=(),
+        )
+
     def generate_feedback(self):
         self.invalidate()
         if not self.score or self.score["status"] != "expert_final":
@@ -611,6 +657,7 @@ class GradingDesk:
                     "answer": self.text("answer"),
                     "score": self.score,
                     "feedback": self.feedback,
+                    "feedback_review": self.feedback_review,
                     "review_threshold": NOTICE,
                 },
             )
@@ -633,6 +680,11 @@ def main(argv=None):
             root.update()
             if desk.score is None or desk.score["total"] != 6 or desk.score["maximum"] != 10:
                 raise RuntimeError("offline GUI fixture did not produce 6/10")
+            feedback_window = desk.open_feedback_review()
+            root.update()
+            if not feedback_window.winfo_exists() or not feedback_window.ribbon.get():
+                raise RuntimeError("The feedback review window did not open on the offline example")
+            feedback_window.destroy()
             desk.exam.load_demo()
             root.update()
             sample = desk.exam.snapshot()["students"][0]["result"]

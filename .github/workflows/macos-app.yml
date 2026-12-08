@@ -196,4 +196,4 @@ jobs:
           gh release create "$APP_TAG" Nonsul-Grader-*.zip SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "범용 서술형 채점실 · Mac·Windows $APP_TAG" \
-            --notes "Apple Silicon은 macOS-arm64, Intel Mac은 macOS-x86_64 ZIP을 받아 풀고 Nonsul Grader.app을 여세요. Windows 64비트에서는 Windows-x64 ZIP의 전체 압축을 푼 뒤 Nonsul Grader 폴더의 Nonsul Grader.exe를 여세요. Python·Tk·PDF 리더를 포함합니다. 오프라인 예제는 API 키 없이 실행됩니다. Apple 개발자 공증 및 Windows 게시자 서명 전의 공개 검토판입니다."
+            --notes "Apple Silicon은 macOS-arm64, Intel Mac은 macOS-x86_64 ZIP을 받아 풀고 Nonsul Grader.app을 여세요. Windows 64비트에서는 Windows-x64 ZIP의 전체 압축을 푼 뒤 Nonsul Grader 폴더의 Nonsul Grader.exe를 여세요. Python·Tk·PDF 리더를 포함합니다. 오프라인 예제는 API 키 없이 실행됩니다. Apple 개발자 공증 및 Windows 게시자 서명 전의 공개 검토판입니다. [앱 사용 안내](https://github.com/$GITHUB_REPOSITORY/blob/$APP_TAG/docs/desktop-app.md) · [이 버전의 변경 기록](https://github.com/$GITHUB_REPOSITORY/blob/$APP_TAG/CHANGELOG.md)"

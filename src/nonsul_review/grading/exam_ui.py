@@ -107,6 +107,7 @@ class ExamWorkspace:
         ttk.Entry(actions, textvariable=desk.variables["reviewer"], width=12).pack(
             side="left", padx=3
         )
+        self.button(actions, "선택 문항 첨삭·반환", self.open_feedback_review)
         self.button(actions, "선택 항목 수정", self.review_item)
         self.button(actions, "학생 총점 확정", self.finalize, primary=True)
         self.grades = self.table(
@@ -1011,7 +1012,9 @@ class ExamWorkspace:
         self.draw_questions()
         self.draw_scores()
         self.phase.select(2)
-        self.desk.status.set("두 문항의 기록을 재생했습니다. 외부 API 호출 0회.")
+        self.desk.status.set(
+            "두 문항의 기록을 재생했습니다. 1번을 선택하고 ‘선택 문항 첨삭·반환’을 누르면 모의 문안 두 개를 비교할 수 있습니다. 외부 API 호출 0회."
+        )
 
     def draw_scores(self):
         self.grades.delete(*self.grades.get_children())
@@ -1129,6 +1132,43 @@ class ExamWorkspace:
             if row.get("feedback_error"):
                 text += "\n\n피드백 생성 미완료 · " + str(row["feedback_error"])
         self.replace(self.evidence, text, True)
+
+    def open_feedback_review(self):
+        from .common import digest
+        from .feedback_workflow_ui import open_feedback_review
+
+        self.current()
+        row, _, _ = self.selected_item()
+        student = self.active
+        if not row or not row.get("score") or not row.get("rubric"):
+            raise ValueError("시험 결과에서 채점된 학생의 문항이나 평가 항목을 먼저 선택하세요.")
+        qid = row["id"]
+        if self.edits.get(student, {}).get(qid):
+            raise ValueError("수정 중인 점수를 확정한 뒤 이 문항의 첨삭을 여세요.")
+        score = row["score"]
+
+        def current():
+            return (
+                self.active == student
+                and self.signature() == self.binding
+                and any(q is row for q in self.results.get(student, {}).get("questions", []))
+                and row.get("score") is score
+                and not self.edits.get(student, {}).get(qid)
+            )
+
+        return open_feedback_review(
+            self.desk,
+            row["rubric"],
+            row["answer"],
+            score,
+            row.get("feedback_review"),
+            row.get("feedback"),
+            current=current,
+            save=lambda bundle: row.update(feedback_review=bundle),
+            caption=f"{student} · {qid}",
+            case_key=digest([student, qid, row["problem"], row["answer"]]),
+            roster_names=tuple(self.students),
+        )
 
     def review_item(self):
         self.current()

@@ -1,0 +1,143 @@
+"""Tk controls for timing review of the currently displayed answer and feedback route."""
+
+from __future__ import annotations
+
+import sqlite3
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+
+from .review_time import ReviewClock
+
+
+class ReviewTimeBar(ttk.Frame):
+    def __init__(self, parent, *, storage, case_key, route):
+        super().__init__(parent)
+        self.clock = ReviewClock(storage)
+        self.top = self.winfo_toplevel()
+        self.text = tk.StringVar(self)
+        ttk.Label(self, textvariable=self.text).pack(side="left", padx=(0, 8))
+        self.toggle = ttk.Button(self, command=self._toggle)
+        self.toggle.pack(side="left")
+        ttk.Button(self, text="검수시간 CSV", command=self._export).pack(side="left", padx=3)
+        self.set_context(case_key, route)
+        self.bindings = {}
+        self.focus_check = None
+        self.include_window(self.top)
+        self.bind("<Destroy>", self._destroyed, add="+")
+        self.callback = self.after(2000, self._tick)
+
+    def include_window(self, window):
+        """Count interaction with a source-reading window for this same answer."""
+        if window in self.bindings:
+            return
+        bindings = []
+        self.bindings[window] = bindings
+        for pattern in ("<KeyPress>", "<ButtonPress>", "<MouseWheel>", "<Motion>"):
+            bindings.append((pattern, window.bind(pattern, self._activity, add="+")))
+        bindings.append(("<FocusOut>", window.bind("<FocusOut>", self._left, add="+")))
+        if window == self.top:
+            bindings.append(("<Unmap>", window.bind("<Unmap>", self._unmapped, add="+")))
+        else:
+
+            def remove(event):
+                if event.widget == window:
+                    self.bindings.pop(window, None)
+                    self._left(event)
+
+            bindings.append(("<Destroy>", window.bind("<Destroy>", remove, add="+")))
+
+    def _activity(self, _event):
+        self.clock.activity()
+
+    def _left(self, _event):
+        # Moving from one editor to another in the same window is still review.
+        if self.focus_check is None:
+            self.focus_check = self.after_idle(self._check_focus)
+
+    def _unmapped(self, event):
+        if event.widget == self.top and self.clock.running:
+            self.clock.pause()
+            self._sync()
+
+    def _check_focus(self):
+        self.focus_check = None
+        focused = self.top.focus_displayof()
+        if self.clock.running and (
+            focused is None or focused.winfo_toplevel() not in self.bindings
+        ):
+            self.clock.pause()
+            self._sync()
+
+    def _tick(self):
+        self.clock.heartbeat()
+        self._sync()
+        self.callback = self.after(2000, self._tick)
+
+    def _sync(self):
+        row = self.clock.record()
+        human = "미측정" if row["human"] is None else f"{row['human']:.0f}초"
+        machine = "미측정" if row["machine"] is None else f"{row['machine']:.1f}초"
+        state = " · 반환 가능" if row["ready"] else ""
+        self.text.set(f"강사 {human}  ·  모델 {machine}{state}")
+        label = "검수 시작" if row["human"] is None else "검수 재개"
+        self.toggle.configure(
+            text="일시정지" if self.clock.running else label,
+            state="disabled" if self.clock.busy or row["ready"] else "normal",
+        )
+
+    def _toggle(self):
+        try:
+            if self.clock.running:
+                self.clock.pause()
+            else:
+                self.clock.start()
+            self._sync()
+        except (ValueError, sqlite3.Error) as exc:
+            messagebox.showerror("측정 상태", str(exc), parent=self)
+
+    def _export(self):
+        # The file chooser and file operation are outside active review.
+        self.clock.pause()
+        self._sync()
+        path = filedialog.asksaveasfilename(
+            parent=self,
+            defaultextension=".csv",
+            initialfile="익명_검수시간.csv",
+            filetypes=[("CSV", "*.csv")],
+        )
+        if path:
+            try:
+                self.clock.export(path)
+            except (OSError, ValueError, sqlite3.Error) as exc:
+                messagebox.showerror("저장 실패", str(exc), parent=self)
+
+    def set_context(
+        self, case_key, route, *, revision="", machine_seconds=None, machine_revision=None
+    ):
+        self.clock.set_context(
+            case_key,
+            route,
+            revision=revision,
+            machine_seconds=machine_seconds,
+            machine_revision=machine_revision,
+        )
+        self._sync()
+
+    def set_busy(self, busy):
+        self.clock.set_busy(busy)
+        self._sync()
+
+    def mark_returnable(self):
+        self.clock.mark_returnable()
+        self._sync()
+
+    def _destroyed(self, event):
+        if event.widget == self:
+            self.after_cancel(self.callback)
+            if self.focus_check is not None:
+                self.after_cancel(self.focus_check)
+            for window, bindings in self.bindings.items():
+                for pattern, binding in bindings:
+                    window.unbind(pattern, binding)
+            self.bindings.clear()
+            self.clock.close()

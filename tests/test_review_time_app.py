@@ -1,0 +1,56 @@
+"""Exercise the review timing toolbar through its Tk controls."""
+
+import pytest
+
+
+def test_tk_toolbar_freezes_only_the_confirmed_result(tmp_path):
+    tk = pytest.importorskip("tkinter")
+    from nonsul_review.grading.review_time_ui import ReviewTimeBar
+
+    try:
+        root = tk.Tk()
+    except tk.TclError as exc:
+        if "display" in str(exc).lower():
+            pytest.skip(str(exc))
+        raise
+    try:
+        bar = ReviewTimeBar(root, storage=tmp_path / "clock.db", case_key="example", route="sol")
+        bar.pack()
+        root.update()
+        assert "미측정" in bar.text.get()
+        bar.toggle.focus_force()
+        root.update()
+        bar.toggle.invoke()
+        assert bar.clock.running
+        source = tk.Toplevel(root)
+        bar.include_window(source)
+        source.update()
+        source.focus_force()
+        root.update()
+        assert bar.clock.running
+        other = tk.Toplevel(root)
+        other.update()
+        other.focus_force()
+        root.update()
+        assert not bar.clock.running
+        other.destroy()
+        bar.toggle.focus_force()
+        root.update()
+        bar.toggle.invoke()
+        root.withdraw()
+        root.update()
+        assert not bar.clock.running
+        root.deiconify()
+        root.update()
+        bar.toggle.invoke()
+        bar.set_busy(True)
+        assert not bar.clock.running and bar.toggle.instate(["disabled"])
+        bar.set_busy(False)
+        assert not bar.clock.running
+        bar.set_context("example", "sol-opus", revision="v2", machine_seconds=8)
+        bar.mark_returnable()
+        assert "반환 가능" in bar.text.get() and bar.toggle.instate(["disabled"])
+        bar.set_context("example", "sol")
+        assert bar.toggle.instate(["!disabled"])
+    finally:
+        root.destroy()

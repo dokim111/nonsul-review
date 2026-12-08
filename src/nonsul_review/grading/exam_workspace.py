@@ -56,6 +56,8 @@ def check_result(result, exam):
         if rubric is not None:
             validate(rubric)
             require(rubric["maximum"] == row["maximum"] and rubric["problem"] == problem)
+        if question.get("auto_hold_reasons"):
+            require(score is None and row["status"] == "error")
         if score is None:
             require(row["status"] == "error")
             continue
