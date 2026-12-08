@@ -726,7 +726,7 @@ def main(argv=None):
                 (returned_pdf,) = returns.glob("*.pdf")
                 pages = read_exam_file(returned_pdf)["pages"]
                 text = "".join("".join(page["text"] for page in pages).split())
-                if "가상학생" not in text or "채점제안" not in text:
+                if "가상학생" not in text or "점수미확정" not in text or "7/10" in text:
                     raise RuntimeError("Bundled return PDF did not retain its Korean text")
                 # Exercise the new bundled workflow without credentials or network calls.
                 desk.exam.auto_class()

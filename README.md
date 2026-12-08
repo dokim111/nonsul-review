@@ -6,13 +6,13 @@
 
 ## 앱 내려받기
 
-[Mac·Windows 공개 다운로드](https://github.com/dokim111/nonsul-review/releases/tag/desktop-v0.1.8)에서 컴퓨터에 맞는 ZIP을 받으세요. 압축을 모두 풀면 별도 Python 설치 없이 사용할 수 있습니다.
+[Mac·Windows 공개 다운로드](https://github.com/dokim111/nonsul-review/releases/tag/desktop-v0.1.9)에서 컴퓨터에 맞는 ZIP을 받으세요. 압축을 모두 풀면 별도 Python 설치 없이 사용할 수 있습니다.
 
 | 컴퓨터 | 받을 파일 | 열 파일 |
 |---|---|---|
-| Apple Silicon Mac (M 시리즈) | [macOS-arm64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.8/Nonsul-Grader-macOS-arm64.zip) | Nonsul Grader.app |
-| Intel Mac | [macOS-x86_64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.8/Nonsul-Grader-macOS-x86_64.zip) | Nonsul Grader.app |
-| Windows x64 | [Windows-x64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.8/Nonsul-Grader-Windows-x64.zip) | Nonsul Grader 폴더의 Nonsul Grader.exe |
+| Apple Silicon Mac (M 시리즈) | [macOS-arm64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.9/Nonsul-Grader-macOS-arm64.zip) | Nonsul Grader.app |
+| Intel Mac | [macOS-x86_64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.9/Nonsul-Grader-macOS-x86_64.zip) | Nonsul Grader.app |
+| Windows x64 | [Windows-x64.zip](https://github.com/dokim111/nonsul-review/releases/download/desktop-v0.1.9/Nonsul-Grader-Windows-x64.zip) | Nonsul Grader 폴더의 Nonsul Grader.exe |
 
 ### 채점한 답안에 첨삭을 붙이려면
 
@@ -20,7 +20,7 @@
 
 1. 선택한 문항의 문제, 답안, 채점 근거를 확인하고 초안을 작성할 모델을 고릅니다. 초안만으로 충분하면 이 단계에서 강사가 문안을 편집해 반환할 수 있습니다.
 2. 다른 모델의 의견이 필요하면 **2단계 · 교차 검토 요청**을 누릅니다. 예를 들어 Opus가 쓴 초안을 Sol로 검토할 수 있습니다. 계산과 반례, 학생이 실제로 쓴 식, 풀이가 다른 경우에도 성립하는 논증을 이전 문안과 함께 확인하세요.
-3. **3차 검토**를 누르면 검토를 맡길 모델과 연결 경로를 직접 고를 수 있습니다. 기본값은 초안에 쓴 연결입니다. **문안 버전**에서 모델 원문과 강사 편집본을 비교하고, 학생에게 줄 판을 채택하세요. 한 명에게는 **학생용 파일 저장**, 한 반에는 **반 전체 검수·성적표 → 학생 반환용 PDF 저장**을 씁니다.
+3. **3차 검토**를 누르면 검토를 맡길 모델과 연결 경로를 직접 고를 수 있습니다. 기본값은 초안에 쓴 연결입니다. **문안 버전**에서 모델 원문과 강사 편집본을 비교하고, 학생에게 줄 판을 채택하세요. 한 명에게는 **학생용 파일 저장**, 한 반에는 **반 전체 검수·성적표 → 학생 반환용 PDF 저장**을 씁니다. 기본 PDF에는 강사가 확정한 점수만 표시됩니다. 잠정 점수를 함께 보내려면 저장 창에서 해당 인원을 확인하고 **잠정 점수도 포함**을 선택하세요. [수리논술 학생 반환 PDF 예시](docs/examples/student-math-return.pdf)
 4. **구독만으로도 세 단계 모두 진행할 수 있습니다.** 예를 들어 Claude Desktop 구독으로 Opus 초안을 만들고, ChatGPT 구독으로 Sol 검토를 받은 뒤, 3차는 원하는 구독을 다시 고릅니다. Claude 단계는 공식 앱에서 모델을 선택하고 시작 문구를 보내야 합니다. Jev 또는 Gemini Decisions로 점수와 선택 확률을 받을 때는 해당 API 키가 필요합니다. Astra와 Fable도 선택할 수 있습니다. ChatGPT 구독은 계정 목록의 Astra, Claude 구독은 공식 대화에서 제공되는 Fable을 사용합니다. 구독 한도에 닿으면 해당 작업이 멈추며, 별도 API를 쓰려면 직접 선택해야 합니다.
 5. **시간 측정은 기본으로 꺼져 있습니다.** 그대로 첨삭을 채택하고 학생에게 반환할 수 있습니다. 시간을 재고 싶을 때만 **검수시간 측정**을 누르세요. 그때부터 최종 채택까지 강사 시간을 합산합니다. 긴 풀이를 조작 없이 읽을 때는 **읽기 중**을 켜세요. 경로별 시간을 비교하려면 먼저 **반 전체 검수·성적표 → 검수 경로 사전 배정표**를 저장하세요. [검수시간 측정과 CSV 읽기](docs/review-time-pilot.md)
 

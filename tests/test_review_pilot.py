@@ -31,7 +31,11 @@ def test_assignment_stable_balanced_links_time_and_keeps_content_local(tmp_path)
         assert path.read_bytes() == before
         with path.open(encoding="utf-8-sig") as f:
             plan = list(csv.DictReader(f))
+        assert [int(r["진행 순번"]) for r in plan] == list(range(1, 21))
         for q in ("1", "2"):
+            ordered = [r["사전 배정 경로"] for r in plan if r["문항"] == q]
+            assert all(a != b for a, b in zip(ordered, ordered[1:]))
+            assert len(set(ordered[: len(expected)])) == len(expected)
             assert (
                 sorted(Counter(r["사전 배정 경로"] for r in plan if r["문항"] == q).values())
                 == expected

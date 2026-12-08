@@ -811,7 +811,7 @@ class FeedbackReview(tk.Toplevel):
             return
         if self.editing and edited == self.edit_start:
             edited = old_text
-        if self.editing and old_text is None and edited == student_text(row["comments"]):
+        if edited is not None and readable_math(edited) == student_text(row["comments"]):
             edited = None
         if self.adopted_stage and (number != self.adopted_stage or edited != self.teacher_text):
             former = f"{self.adopted_stage}단계 " + (
@@ -829,7 +829,7 @@ class FeedbackReview(tk.Toplevel):
             self.ribbon.set("채점 결과가 바뀌었습니다. 해당 답안을 다시 여세요.")
             return
         if self.timer is not None:
-            self.timer.mark_returnable()
+            self.timer.mark_returnable(teacher_edited=edited is not None)
         prior_index = index
         if edited is not None and edited not in variants:
             self.stage_edits.setdefault(str(number), []).append(edited)
