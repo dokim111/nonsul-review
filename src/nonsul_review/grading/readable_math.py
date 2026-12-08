@@ -149,6 +149,17 @@ def _expression(src):
             name += " "
         return name
 
+    def append_atom(pieces, text):
+        if not text:
+            return
+        # In a_n the underscore is a one-letter subscript. Delimit it if the next
+        # printed word or variable would run into it (a_nb_n, but keep a_n alone).
+        if text[0].isalnum() and pieces:
+            last = pieces[-1]
+            if len(last) == 2 and last[0] == "_" and last[1].isalpha():
+                pieces[-1] = f"_({last[1]})"
+        pieces.append(text)
+
     def sequence(depth):
         nonlocal pos
         out = []
@@ -166,7 +177,7 @@ def _expression(src):
                 cmd = token.group(1)
                 pos = token.end()
                 if cmd in _SYMBOLS:
-                    out.append(_SYMBOLS[cmd])
+                    append_atom(out, _SYMBOLS[cmd])
                 elif cmd in ("frac", "dfrac", "tfrac"):
                     a, b = argument(depth), argument(depth)
                     out.append(f"({fraction_operand(a)}/{fraction_operand(b)})")
@@ -180,7 +191,7 @@ def _expression(src):
                         out.append(" " if derivative else "·")
                 elif cmd == "binom":
                     n, k = argument(depth), argument(depth)
-                    out.append(f"C({n}, {k})")
+                    append_atom(out, f"C({n}, {k})")
                 elif cmd == "mid":
                     if out and not out[-1].endswith(" "):
                         out.append(" ")
@@ -191,6 +202,14 @@ def _expression(src):
                 elif cmd == "sqrt":
                     out.append("√(" + argument(depth) + ")")
                 elif cmd in ("sin", "cos", "tan", "log", "ln"):
+                    # A named function must not merge into the preceding variables.
+                    # Between two function names, a space also allows composition.
+                    if out:
+                        left = out[-1]
+                        if len(left) == 1 and (left.isalpha() or left.isdecimal()):
+                            out.append("·")
+                        elif left[-1].isalnum() or left.endswith(")"):
+                            out.append(" ")
                     out.append(cmd)
                 else:
                     raise ValueError
@@ -205,7 +224,7 @@ def _expression(src):
             elif ch == "{" or ch in "#&~$`":
                 raise ValueError
             else:
-                out.append(ch)
+                append_atom(out, ch)
         return "".join(out)
 
     result = sequence(0)

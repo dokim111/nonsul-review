@@ -1,5 +1,9 @@
 # Changelog
 
+## Desktop v0.1.10
+
+- Clarify the end of a letter subscript before the next factor and space named functions in student feedback. The desktop preview and student PDF use the same notation.
+
 ## Desktop v0.1.9
 
 - Student PDFs show instructor-confirmed marks by default. To disclose provisional totals and item scores, instructors review the affected counts and opt in for that export.
