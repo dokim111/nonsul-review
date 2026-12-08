@@ -258,6 +258,8 @@ class FeedbackReview(tk.Toplevel):
             self.desk.status.trace_remove("write", self.trace)
 
     def _desk_status(self, *_):
+        if self.offline_example:
+            return
         message = self.desk.status.get()
         if (
             self.pending

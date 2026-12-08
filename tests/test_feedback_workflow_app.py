@@ -204,6 +204,7 @@ def test_offline_exam_first_question_opens_comparison_without_account_or_timer(d
     row, _, _ = desk.exam.selected_item()
     assert row["id"] == "Q1" and row["score"]["total"] == 4
     assert window.offline_example and window.timer is None
+    desk.status.set("구독 연결 · 다른 창의 알림")
     assert not desk.review_time_storage.exists()
     assert window.launch.instate(["disabled"])
     assert "고정 예시" in window.explanation.get()
