@@ -45,12 +45,15 @@ def save_route_schedule(destination, results, storage, *, include_third=False):
             raise ValueError("배정할 문항이 없습니다. 채점된 답안이 있는 시험을 먼저 여세요.")
         stream = io.StringIO(newline="")
         writer = csv.writer(stream)
-        writer.writerow(["학생", "문항", "익명 답안", "사전 배정 경로"])
+        writer.writerow(["진행 순번", "학생", "문항", "익명 답안", "사전 배정 경로"])
+        position = 0
         for block, rows in sorted(blocks.items()):
             offset = int(clock.answer_id(digest(["pilot-start", block])), 16) % len(routes)
             for i, (_, student, qid, token) in enumerate(sorted(rows)):
+                position += 1
                 writer.writerow(
                     [
+                        position,
                         spreadsheet_text(student),
                         spreadsheet_text(qid),
                         token,

@@ -8,7 +8,11 @@ import pytest
 from nonsul_review.grading.common import digest
 from nonsul_review.grading.exam import demo_exam, finalize_exam, grade_exam
 from nonsul_review.grading.feedback_return import approval_id
-from nonsul_review.grading.student_pdf import MissingGlyphError, save_return_pdfs
+from nonsul_review.grading.student_pdf import (
+    MissingGlyphError,
+    preliminary_counts,
+    save_return_pdfs,
+)
 
 
 def bundle(score, edited=None, adopted=True):
@@ -50,7 +54,8 @@ def test_batch_returns_include_only_current_adopted_text_and_leave_sources_alone
     )
     a, b, c = sorted(out.glob("*.pdf"))
     text = contents(a)[0]
-    assert "가람" in text and "채점 제안" in text and "7 / 10점" in text
+    assert "가람" in text and "점수 미확정" in text and "7 / 10점" not in text
+    assert "4 / 4" not in text and "R1" not in text and "3 / 6" not in text
     assert "마지막 단위를 다시 써보세요" in text and "√" in text
     for off in ("강사 전용 코멘트", "채택한 자동 문안", "미채택 자동 초안", "나래"):
         assert off not in text
@@ -100,3 +105,61 @@ def test_unsupported_glyph_never_produces_partial_pdf(tmp_path):
     with pytest.raises(MissingGlyphError):
         save_return_pdfs(tmp_path, {"학생": e, "\U0001f9d0": e}, {"학생": r})
     assert list(Path(tmp_path).iterdir()) == []
+
+
+def test_partial_marks_and_all_held_students_have_separate_denominators(tmp_path):
+    from nonsul_review.grading.exam import prepare_exam
+
+    table = """Q1
+| id | criterion | level | points | descriptor |
+|---|---|---|---|---|
+| R1 | 조건 | none | 0 | 조건 누락 |
+| R1 | 조건 | full | 2 | 조건 확인 |
+| R2 | 단위 | none | 0 | 단위 누락 |
+| R2 | 단위 | full | 3 | 단위 제시 |"""
+    partial_exam = prepare_exam("Q1 (5점)\n답하라.", "Q1\n둘을 비교했다.", table)
+
+    def partial(_judge, _model, _state, questions):
+        return {
+            "answers": {
+                name: {
+                    "choice": ("none" if name.startswith("grade_") else "b001"),
+                    "probabilities": {
+                        k: float(k == ("none" if name.startswith("grade_") else "b001"))
+                        for k in question["criteria"]
+                    },
+                }
+                for name, question in questions.items()
+                if name.endswith("_0")
+            }
+        }, 0
+
+    partial_result = grade_exam(partial_exam, "fixture", "fixture", "", {}, call=partial)
+    item1, item2 = partial_result["questions"][0]["score"]["items"]
+    assert item1["points"] == 0 and item2["points"] is None and partial_result["total"] is None
+    exam, proposed = demo_exam()
+    confirmed = finalize_exam(proposed, {}, "확인 강사")
+    empty_exam = deepcopy(exam)
+    for q in empty_exam["questions"]:
+        q["answer"] = ""
+    empty = grade_exam(
+        empty_exam, "fixture", "fixture", "", {}, call=lambda *_: pytest.fail("call")
+    )
+    exams = {"가람": partial_exam, "나래": exam, "다솔": exam, "라온": empty_exam, "마루": exam}
+    results = {"가람": partial_result, "나래": proposed, "다솔": confirmed, "라온": empty}
+    original = deepcopy(results)
+    assert preliminary_counts(exams, results) == (5, 4, 2, 3)
+    dirs = [
+        save_return_pdfs(tmp_path, exams, results, include_preliminary=mode)
+        for mode in (False, True)
+    ]
+    hidden = [contents(p)[0] for p in sorted(dirs[0].glob("*.pdf"))]
+    shown = [contents(p)[0] for p in sorted(dirs[1].glob("*.pdf"))]
+    assert "총점 보류" in hidden[0] and "점수 보류" in hidden[0]
+    assert "0 / 2" not in hidden[0] and "R1" not in hidden[0] and "만점" not in hidden[0]
+    assert "잠정 항목 점수" in shown[0] and "0 / 2" in shown[0] and "R2 보류" in shown[0]
+    assert "7 / 10" not in hidden[1] and "잠정 점수 · 총점 7 / 10" in shown[1]
+    assert "Q1 잠정 점수 4 / 4" in shown[1]
+    assert hidden[2:] == shown[2:] and "강사 확정 · 총점 7 / 10" in hidden[2]
+    assert "총점 보류" in hidden[3] and "미채점" in hidden[4]
+    assert results == original

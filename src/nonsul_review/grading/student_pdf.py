@@ -7,6 +7,7 @@ from importlib.resources import as_file, files
 from itertools import chain
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import NamedTuple
 
 from .common import digest
 from .exam_workspace import check_result
@@ -21,23 +22,50 @@ def _points(value):
     return "미정" if value is None else f"{value:g}"
 
 
-def return_sections(name, exam, result):
+class ReturnCounts(NamedTuple):
+    students: int
+    unconfirmed_students: int
+    numeric_students: int
+    numeric_questions: int
+
+
+def preliminary_counts(exams, results):
+    """Separate all unconfirmed students from those with provisional numbers to disclose."""
+    unconfirmed = numeric_students = numeric_questions = 0
+    for name, exam in exams.items():
+        result = results.get(name)
+        if not result or result["status"] != "expert_final":
+            unconfirmed += 1
+        if not result:
+            continue
+        check_result(result, exam)
+        pending = sum(
+            1
+            for row in result["questions"]
+            if (score := row.get("score"))
+            and score["status"] != "expert_final"
+            and (score["total"] is not None or any(i["points"] is not None for i in score["items"]))
+        )
+        numeric_students += int(pending > 0)
+        numeric_questions += pending
+    return ReturnCounts(len(exams), unconfirmed, numeric_students, numeric_questions)
+
+
+def return_sections(name, exam, result, *, include_preliminary=False):
     """Allowlist the visible fields. Stored feedback, notes, and drafts stay in the workspace."""
     yield "title", "채점 결과와 첨삭"
     yield "name", str(name)
     if result:
         check_result(result, exam)
-        status = {"expert_final": "강사 확정", "proposed": "채점 제안", "review_required": "보류"}
         total = result["total"]
-        label = status.get(result["status"], "보류")
-        yield (
-            "status",
-            (
-                f"{label} · 총점 {_points(total)} / {_points(result['maximum'])}점"
-                if total is not None
-                else "총점 보류 · 강사 확인 중"
-            ),
-        )
+        if total is None:
+            yield "status", "총점 보류 · 강사 확인 중"
+        elif result["status"] == "expert_final":
+            yield "status", f"강사 확정 · 총점 {_points(total)} / {_points(result['maximum'])}점"
+        elif include_preliminary:
+            yield "status", f"잠정 점수 · 총점 {_points(total)} / {_points(result['maximum'])}점"
+        else:
+            yield "status", "점수 미확정 · 강사 확인 중"
     else:
         yield "status", "미채점 · 점수 대기"
     results = {row["id"]: row for row in result["questions"]} if result else {}
@@ -45,13 +73,19 @@ def return_sections(name, exam, result):
         qid = question["id"]
         row = results.get(qid, {})
         score = row.get("score")
-        if score and score["total"] is not None:
-            state = "확정" if score.get("status") == "expert_final" else "제안"
+        confirmed = score is not None and score["status"] == "expert_final"
+        disclose = confirmed or include_preliminary
+        if not result:
+            mark = "미채점"
+        elif not score or score["total"] is None:
+            mark = "점수 보류"
+        elif disclose:
+            state = "확정" if confirmed else "잠정 점수"
             mark = f"{state} {_points(score['total'])} / {_points(question['maximum'])}점"
         else:
-            mark = "점수 보류" if result else "미채점"
+            mark = "점수 미확정"
         yield "question", f"{qid}   {mark}"
-        if score and score.get("items"):
+        if disclose and score and any(item["points"] is not None for item in score["items"]):
             marks = []
             for item in score["items"]:
                 point = item.get("points")
@@ -63,7 +97,8 @@ def return_sections(name, exam, result):
                         else f"{_points(point)} / {_points(item['maximum'])}"
                     )
                 )
-            yield "items", "     ".join(marks)
+            prefix = "잠정 항목 점수  " if not confirmed else ""
+            yield "items", prefix + "     ".join(marks)
         adopted = adopted_student_text(row.get("feedback_review"), score=score) if score else None
         if adopted:
             yield "caption", "강사 채택 첨삭"
@@ -153,8 +188,10 @@ def _write_pdf(path, sections, font):
     canvas.save()
 
 
-def save_return_pdfs(destination, exams, results, *, font_path=None):
+def save_return_pdfs(destination, exams, results, *, font_path=None, include_preliminary=False):
     """Build one student-only PDF per roster entry, publishing the folder after every file succeeds."""
+    if type(include_preliminary) is not bool:
+        raise ValueError("잠정 점수 공개 여부를 선택하세요.")
     if not exams or set(results) - set(exams):
         raise ValueError("시험과 학생별 결과의 명단을 확인하세요.")
     destination = Path(destination)
@@ -167,7 +204,13 @@ def save_return_pdfs(destination, exams, results, *, font_path=None):
         for index, (name, exam) in enumerate(exams.items(), 1):
             basename = Path(student_filename(name, "성적과첨삭", name)).stem
             target = folder / f"{index:03}_{basename}.pdf"
-            _write_pdf(target, return_sections(name, exam, results.get(name)), font)
+            _write_pdf(
+                target,
+                return_sections(
+                    name, exam, results.get(name), include_preliminary=include_preliminary
+                ),
+                font,
+            )
         final = destination / f"학생_반환용_PDF-{uuid.uuid4().hex[:12]}"
         folder.rename(final)
     return final

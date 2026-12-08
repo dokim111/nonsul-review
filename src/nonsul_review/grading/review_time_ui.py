@@ -104,9 +104,9 @@ class ReviewTimeBar(ttk.Frame):
         if self.enabled:
             self.active.set_busy(busy)
 
-    def mark_returnable(self):
+    def mark_returnable(self, *, teacher_edited=None):
         if self.enabled:
-            self.active.mark_returnable()
+            self.active.mark_returnable(teacher_edited=teacher_edited)
 
     def export_history(self):
         path = filedialog.asksaveasfilename(
@@ -286,8 +286,8 @@ class _ActiveTimeBar(ttk.Frame):
         self.clock.set_busy(busy)
         self._sync()
 
-    def mark_returnable(self):
-        self.clock.mark_returnable()
+    def mark_returnable(self, *, teacher_edited=None):
+        self.clock.mark_returnable(teacher_edited=teacher_edited)
         self._sync()
 
     def _destroyed(self, event):

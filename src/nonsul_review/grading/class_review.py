@@ -89,6 +89,52 @@ def save_gradebook(path, exams, results):
         tmp.unlink(missing_ok=True)
 
 
+def choose_return_scores(parent, counts):
+    """Require an explicit opt-in for this PDF batch. Escape and window close cancel it."""
+    win = tk.Toplevel(parent)
+    win.title("학생에게 공개할 점수")
+    win.transient(parent)
+    panel = ttk.Frame(win, padding=16)
+    panel.pack(fill="both", expand=True)
+    ttk.Label(
+        panel,
+        text=f"반환 대상 {counts.students}명 중 점수 미확정 {counts.unconfirmed_students}명",
+        style="Summary.TLabel",
+    ).pack(anchor="w")
+    ttk.Label(
+        panel,
+        text=(
+            f"이 중 {counts.numeric_students}명의 답안 {counts.numeric_questions}건에 잠정 점수가 있습니다. 한 학생의 한 문항을 한 건으로 셉니다. "
+            "잠정 점수를 포함하면 학생에게 미확정 총점과 항목별 점수가 함께 전달됩니다."
+        ),
+        wraplength=400,
+    ).pack(anchor="w", pady=(4, 12))
+    buttons = ttk.Frame(panel)
+    buttons.pack(fill="x")
+    selected = None
+
+    def finish(value):
+        nonlocal selected
+        selected = value
+        win.destroy()
+
+    safe = ttk.Button(buttons, text="확정 점수만 저장", command=lambda: finish(False))
+    safe.pack(side="left")
+    ttk.Button(buttons, text="잠정 점수도 포함", command=lambda: finish(True)).pack(
+        side="left", padx=5
+    )
+    ttk.Button(buttons, text="취소", command=lambda: finish(None)).pack(side="right")
+    win.protocol("WM_DELETE_WINDOW", lambda: finish(None))
+    win.bind("<Escape>", lambda event: finish(None))
+    prior_grab = parent.grab_current()
+    win.grab_set()
+    safe.focus_set()
+    win.wait_window()
+    if prior_grab is not None and prior_grab.winfo_exists():
+        prior_grab.grab_set()
+    return selected
+
+
 def open_class_review(exam):
     exam.current()
     if not exam.results:
@@ -169,12 +215,22 @@ def open_class_review(exam):
         open_question_review(win, exam.exams, exam.results, qid)
 
     def export_returns():
-        from .student_pdf import MissingGlyphError, save_return_pdfs
+        from .student_pdf import MissingGlyphError, preliminary_counts, save_return_pdfs
 
         if any(exam.edits.values()):
             messagebox.showinfo(
                 "학생 반환용 PDF", "수정 중인 점수를 확정하거나 취소한 뒤 저장하세요.", parent=win
             )
+            return
+        try:
+            counts = preliminary_counts(exam.exams, exam.results)
+        except (KeyError, ValueError, TypeError) as error:
+            messagebox.showerror("학생 반환용 PDF", str(error), parent=win)
+            return
+        include_preliminary = (
+            choose_return_scores(win, counts) if counts.numeric_students else False
+        )
+        if include_preliminary is None:
             return
         destination = filedialog.askdirectory(parent=win, title="학생 반환용 PDF를 저장할 폴더")
         if not destination:
@@ -182,7 +238,13 @@ def open_class_review(exam):
         font = None
         while True:
             try:
-                folder = save_return_pdfs(destination, exam.exams, exam.results, font_path=font)
+                folder = save_return_pdfs(
+                    destination,
+                    exam.exams,
+                    exam.results,
+                    font_path=font,
+                    include_preliminary=include_preliminary,
+                )
             except MissingGlyphError as error:
                 if not messagebox.askyesno(
                     "다른 글꼴 선택", f"{error}\n글꼴을 선택할까요?", parent=win
@@ -204,7 +266,8 @@ def open_class_review(exam):
                 )
                 messagebox.showinfo(
                     "학생 반환용 PDF",
-                    f"{len(exam.exams)}명의 파일을 저장했습니다.\n{folder}",
+                    f"반환 대상 {counts.students}명 중 점수 미확정 {counts.unconfirmed_students}명입니다.\n"
+                    f"잠정 점수를 포함한 학생 {counts.numeric_students if include_preliminary else 0}명\n{folder}",
                     parent=win,
                 )
                 return

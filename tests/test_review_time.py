@@ -386,3 +386,21 @@ def test_reading_a_frozen_version_for_new_decision_preserves_both_snapshots(work
     assert row["이 문안의 이전 반환 누적(초)"] == "30.0" and row["회차 내 반환 순번"] == "1, 2"
     assert row["반환까지 누적 강사 검수(초)"] == "95.0" and row["강사 검수(초)"] == "30.0"
     c.close()
+
+
+def test_export_describes_only_teacher_edit_in_actual_return(workspace, tmp_path):
+    _, create = workspace
+    c = create()
+    c.mark_returnable()  # old caller with no evidence about the final text
+    c.set_context("synthetic-answer-1", "sol-opus", revision="teacher-variant")
+    c.mark_returnable(teacher_edited=True)
+    c.mark_returnable()  # do not lose observation on a repeated call
+    c.set_context("synthetic-answer-1", "sol-opus", revision="model-original")
+    c.mark_returnable(teacher_edited=False)
+    with pytest.raises(ValueError):
+        c.mark_returnable(teacher_edited="no")
+    rows = export_rows(c, tmp_path / "edit.csv")
+    assert sorted(x["강사 편집 여부"] for x in rows) == ["미확인", "아니요", "예"]
+    final = next(x for x in rows if x["측정 회차의 최종 선택"] == "예")
+    assert final["강사 편집 여부"] == "아니요" and final["회차 내 반환 순번"] == "3"
+    c.close()

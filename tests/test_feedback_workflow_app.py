@@ -360,3 +360,35 @@ def test_prior_release_adopted_edit_migrates_without_changing_hash(desk):
         row["feedback_review"]["approval_id"] == signature
         and row["feedback_review"]["teacher_text"] == legacy
     )
+
+
+def test_pilot_export_follows_adopted_text_even_after_restoring_original(
+    desk, tmp_path, monkeypatch
+):
+    import csv
+
+    monkeypatch.setattr(single_generation_ui, "generate", generate)
+    desk.load_demo()
+    win = desk.open_feedback_review()
+    execute(win, "anthropic", model="synthetic-opus")
+    win.timer.enable()
+    win.edit_or_cancel()
+    original = win.edit_start
+    win.right_text.insert("end", " 강사의 추가 질문")
+    win.adopt()
+    path = tmp_path / "pilot.csv"
+
+    def final_row():
+        win.timer.clock.export(path)
+        with path.open(encoding="utf-8-sig", newline="") as stream:
+            return next(
+                row for row in csv.DictReader(stream) if row["측정 회차의 최종 선택"] == "예"
+            )
+
+    assert win.teacher_text is not None and final_row()["강사 편집 여부"] == "예"
+    win.edit_or_cancel()
+    win.right_text.delete("1.0", "end")
+    win.right_text.insert("1.0", original)
+    win.adopt()
+    assert win.teacher_text is None and final_row()["강사 편집 여부"] == "아니요"
+    assert any(win.stage_edits.values())

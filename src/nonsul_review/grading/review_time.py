@@ -47,6 +47,7 @@ CSV_COLUMNS = (
     "측정 회차의 최종 선택",
     "이 문안의 이전 반환 누적(초)",
     "회차 내 반환 순번",
+    "강사 편집 여부",
 )
 
 
@@ -342,7 +343,9 @@ class ReviewClock:
             totals["off"] = True
         return totals
 
-    def mark_returnable(self):
+    def mark_returnable(self, *, teacher_edited=None):
+        if teacher_edited is not None and type(teacher_edited) is not bool:
+            raise ValueError("편집 여부에는 참·거짓 또는 미확인만 기록할 수 있습니다.")
         if self.busy:
             raise ValueError("모델 작업이 끝난 뒤 확정하세요.")
         self._stop()
@@ -363,11 +366,24 @@ class ReviewClock:
                 (self.trial,),
             ).fetchone()
             totals = self._totals()
+            if teacher_edited is None:
+                # An older caller cannot erase an observed flag for this same result.
+                prior_snapshot = self.db.execute(
+                    "SELECT return_snapshot FROM review_parts WHERE answer=? AND route=? AND version=?",
+                    self.key,
+                ).fetchone()[0]
+                if prior_snapshot:
+                    teacher_edited = json.loads(prior_snapshot).get("teacher_edited")
+            if teacher_edited is not None:
+                totals["teacher_edited"] = teacher_edited
             payload = json.dumps(totals)
             first_return = not self.record()["ready"]
             is_new_decision = not previous or tuple(previous) != (*self.key[1:], payload)
             # Reopening an old database cannot reconstruct a past return decision.
-            if first_return or (is_new_decision and (previous or totals["human"] is not None)):
+            if first_return or (
+                is_new_decision
+                and (previous or totals["human"] is not None or teacher_edited is not None)
+            ):
                 self.db.execute(
                     "UPDATE reviews SET ready=1 WHERE answer=? AND route=? AND version=?", self.key
                 )
@@ -458,6 +474,7 @@ class ReviewClock:
                     else "",
                     ", ".join("미측정" if v is None else str(seconds(v)) for v in earlier),
                     ", ".join(order.get(key, ())),
+                    {True: "예", False: "아니요"}.get(snapshot.get("teacher_edited"), "미확인"),
                 ]
             )
         _atomic_write(Path(destination), "\ufeff" + stream.getvalue(), overwrite=True)

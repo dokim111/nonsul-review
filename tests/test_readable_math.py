@@ -24,3 +24,47 @@ from nonsul_review.grading.readable_math import readable_math
 )
 def test_feedback_math_is_readable_without_changing_unsupported_or_code(example, display):
     assert readable_math(example) == display
+
+
+@pytest.mark.parametrize(
+    ("formula", "display"),
+    [
+        (r"\frac{1}{2x}", "(1/(2x))"),
+        (r"\frac{1}{2}x", "(1/2)·x"),
+        (r"\sum_{k=1}^{n} k", "∑[k=1…n] k"),
+        (r"\int_0^1 x^2\,dx", "∫[0, 1] x² dx"),
+        (r"\lim_{n\to\infty} a_n", "lim[n→∞] a_n"),
+        (r"\binom{5}{4}", "C(5, 4)"),
+        (r"P(A\mid B)", "P(A | B)"),
+        (r"\frac13", "(1/3)"),
+        (r"\frac{a+b}{2x} y", "((a+b)/(2x))·y"),
+        (r"\frac1{ab}+\frac1a\,b", "(1/(ab))+(1/a)·b"),
+        (r"\frac12(x+1)", "(1/2)·(x+1)"),
+        (r"\frac{d}{dx}f(x)", "(d/(dx)) f(x)"),
+        (r"\frac12^3", "(1/2)³"),
+        (r"\frac12\times x", "(1/2)× x"),
+        (r"\sum^n_{k=1}\frac1{2k}", "∑[k=1…n] (1/(2k))"),
+        (r"\sum_{i\in I} a_i", "∑[i∈ I] a_i"),
+        (r"\int^1_0 \frac{1}{2}x^2\,dx", "∫[0, 1] (1/2)·x² dx"),
+        (r"P(A \mid B)=\frac{\binom54}{10}", "P(A | B)=((C(5, 4))/10)"),
+    ],
+)
+def test_fraction_scope_and_common_operators(formula, display):
+    assert readable_math("$" + formula + "$") == display
+
+
+@pytest.mark.parametrize(
+    "formula",
+    [
+        r"\frac1",
+        r"\binom{5}",
+        r"\int_{0}^{}",
+        r"\sum_{i=1}_{1} x_i",
+        r"\frac1{\unknown{x}}",
+        r"\limsup_{x\to\infty} x",
+        r"\sqrt[3]{x}",
+    ],
+)
+def test_unrecognized_math_span_preserved_whole(formula):
+    original = r"\(" + formula + r"\)"
+    assert readable_math(original) == original

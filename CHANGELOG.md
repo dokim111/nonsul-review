@@ -1,5 +1,11 @@
 # Changelog
 
+## Desktop v0.1.9
+
+- Student PDFs show instructor-confirmed marks by default. To disclose provisional totals and item scores, instructors review the affected counts and opt in for that export.
+- Preserve denominator grouping and show common essay-exam notation in returned feedback, including sums, integrals, limits, binomial coefficients and conditional probabilities. Unsupported expressions retain their source notation.
+- Record whether the instructor edited the adopted feedback when timing is enabled. Follow the preassigned order in timed pilots, pause reading during model waits and assess the quality of the returned work alongside active review time.
+
 ## Desktop v0.1.8
 
 - Leave time tracking off by default. When enabled, track cumulative instructor time from the first draft through adoption. Exclude model waits, resume after inactivity or model completion, and record interruptions. An explicit reading mode tracks sustained foreground reading. Export a question-balanced route assignment sheet before a class pilot.

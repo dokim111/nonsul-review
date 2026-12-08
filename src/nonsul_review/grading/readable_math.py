@@ -56,16 +56,98 @@ def _expression(src):
     """Translate only complete expressions in the supported subset."""
     pos = 0
 
+    def skip_space():
+        nonlocal pos
+        while pos < len(src) and src[pos].isspace():
+            pos += 1
+
     def group(depth):
         nonlocal pos
         if depth > 12 or src[pos : pos + 1] != "{":
             raise ValueError
         pos += 1
         value = sequence(depth)
-        if not value or src[pos : pos + 1] != "}":
+        if not value.strip() or src[pos : pos + 1] != "}":
             raise ValueError
         pos += 1
         return value
+
+    def argument(depth):
+        """TeX takes a balanced group or a single token, including an unbraced digit."""
+        nonlocal pos
+        skip_space()
+        if src[pos : pos + 1] == "{":
+            return group(depth + 1)
+        token = _COMMAND.match(src, pos)
+        if token and token[1] in _SYMBOLS and _SYMBOLS[token[1]].strip():
+            pos = token.end()
+            return _SYMBOLS[token[1]]
+        if pos < len(src) and src[pos].isalnum():
+            pos += 1
+            return src[pos - 1]
+        raise ValueError
+
+    def fraction_operand(value):
+        value = value.strip()
+        if (len(value) == 1 and value.isalnum()) or re.fullmatch(
+            r"\d+(?:,\d{3})*(?:\.\d+)?", value
+        ):
+            return value
+        return f"({value})"
+
+    def following_factor():
+        # A thin space between a fraction and a variable still denotes a product.
+        start = re.match(r"(?:\s|\\[,;!])*", src[pos:]).end() + pos
+        tail = src[start:]
+        # A following variable or opening parenthesis denotes multiplication. An exponent,
+        # infix command (including \mid), or punctuation still belongs to the surrounding math.
+        cmd = _COMMAND.match(tail)
+        if cmd:
+            if cmd[1] in {
+                "frac",
+                "dfrac",
+                "tfrac",
+                "sqrt",
+                "binom",
+                "sin",
+                "cos",
+                "tan",
+                "log",
+                "ln",
+                "pi",
+                "theta",
+                "alpha",
+                "beta",
+                "sigma",
+                "Delta",
+            }:
+                return start
+        elif tail and (tail[0].isascii() and tail[0].isalnum() or tail[0] == "("):
+            return start
+        return None
+
+    def bounded_operator(cmd, depth):
+        nonlocal pos
+        skip_space()
+        bounds = {}
+        while pos < len(src) and src[pos] in "_^":
+            marker = src[pos]
+            if marker in bounds or (cmd == "lim" and marker == "^"):
+                raise ValueError
+            pos += 1
+            bounds[marker] = argument(depth).strip()
+            skip_space()
+        name = {"sum": "∑", "int": "∫", "lim": "lim"}[cmd]
+        lo, hi = bounds.get("_"), bounds.get("^")
+        if lo and hi:
+            name += f"[{lo}{'…' if cmd == 'sum' else ', '}{hi}]"
+        elif lo:
+            name += f"[하한 {lo}]" if cmd == "int" else f"[{lo}]"
+        elif hi:
+            name += f"[상한 {hi}]"
+        if pos < len(src) and src[pos] not in "}),;=]":
+            name += " "
+        return name
 
     def sequence(depth):
         nonlocal pos
@@ -86,27 +168,38 @@ def _expression(src):
                 if cmd in _SYMBOLS:
                     out.append(_SYMBOLS[cmd])
                 elif cmd in ("frac", "dfrac", "tfrac"):
-                    a, b = group(depth + 1), group(depth + 1)
-                    # Keep operands grouped even when inserted after a division or a power.
-                    left = a if a.isalnum() else f"({a})"
-                    right = b if b.isalnum() else f"({b})"
-                    out.append(f"({left}/{right})")
+                    a, b = argument(depth), argument(depth)
+                    out.append(f"({fraction_operand(a)}/{fraction_operand(b)})")
+                    factor = following_factor()
+                    if factor is not None:
+                        pos = factor
+                        # A differential operator acts on the next expression.
+                        derivative = re.fullmatch(
+                            r"d[⁰¹²³⁴⁵⁶⁷⁸⁹]*", a.strip()
+                        ) and b.strip().startswith("d")
+                        out.append(" " if derivative else "·")
+                elif cmd == "binom":
+                    n, k = argument(depth), argument(depth)
+                    out.append(f"C({n}, {k})")
+                elif cmd == "mid":
+                    if out and not out[-1].endswith(" "):
+                        out.append(" ")
+                    out.append("| ")
+                    skip_space()
+                elif cmd in ("sum", "int", "lim"):
+                    out.append(bounded_operator(cmd, depth))
                 elif cmd == "sqrt":
-                    out.append("√(" + group(depth + 1) + ")")
+                    out.append("√(" + argument(depth) + ")")
                 elif cmd in ("sin", "cos", "tan", "log", "ln"):
                     out.append(cmd)
                 else:
                     raise ValueError
             elif ch in _SCRIPTS:
-                if src[pos : pos + 1] == "{":
-                    arg = group(depth + 1)
-                elif pos < len(src) and src[pos].isalnum():
-                    arg = src[pos]
-                    pos += 1
-                else:
-                    raise ValueError
+                arg = argument(depth)
                 if re.fullmatch(r"[0-9+-]+", arg):
                     out.append(arg.translate(_SCRIPTS[ch]))
+                elif ch == "_" and len(arg) == 1 and arg.isalpha():
+                    out.append("_" + arg)
                 else:
                     out.append(f"{ch}({arg})")
             elif ch == "{" or ch in "#&~$`":
