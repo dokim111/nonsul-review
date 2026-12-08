@@ -3,7 +3,7 @@
 import pytest
 
 
-def test_tk_toolbar_freezes_only_the_confirmed_result(tmp_path):
+def test_tk_toolbar_freezes_only_the_confirmed_result(tmp_path, monkeypatch):
     tk = pytest.importorskip("tkinter")
     from nonsul_review.grading.review_time_ui import ReviewTimeBar
 
@@ -33,6 +33,9 @@ def test_tk_toolbar_freezes_only_the_confirmed_result(tmp_path):
         other.focus_force()
         root.update()
         assert not bar.clock.running
+        # Leave only the main review window eligible. Windows can legitimately
+        # move focus to a second visible source window after the main one hides.
+        source.destroy()
         other.destroy()
         bar.toggle.focus_force()
         root.update()
@@ -40,7 +43,19 @@ def test_tk_toolbar_freezes_only_the_confirmed_result(tmp_path):
         root.withdraw()
         root.update()
         assert not bar.clock.running
+        # Simulate a late Win32 focus/mouse event targeting the withdrawn toplevel.
+        with monkeypatch.context() as patch:
+            from types import SimpleNamespace
+
+            patch.setattr(root, "focus_displayof", lambda: bar.toggle)
+            bar._refresh_foreground()
+            bar._activity(SimpleNamespace(widget=bar.toggle))
+            bar.set_busy(True)
+            bar.set_busy(False)
+            root.update_idletasks()
+            assert not bar.clock.running
         root.deiconify()
+        root.update()  # Map the native window before asking Windows to focus a child.
         bar.toggle.focus_force()
         root.update()
         assert bar.clock.running

@@ -41,9 +41,9 @@ class ReviewTimeBar(ttk.Frame):
             bindings.append((pattern, window.bind(pattern, self._activity, add="+")))
         bindings.append(("<FocusIn>", window.bind("<FocusIn>", self._left, add="+")))
         bindings.append(("<FocusOut>", window.bind("<FocusOut>", self._left, add="+")))
-        if window == self.top:
-            bindings.append(("<Unmap>", window.bind("<Unmap>", self._unmapped, add="+")))
-        else:
+        bindings.append(("<Unmap>", window.bind("<Unmap>", self._unmapped, add="+")))
+        bindings.append(("<Map>", window.bind("<Map>", self._left, add="+")))
+        if window != self.top:
 
             def remove(event):
                 if event.widget == window:
@@ -52,26 +52,53 @@ class ReviewTimeBar(ttk.Frame):
 
             bindings.append(("<Destroy>", window.bind("<Destroy>", remove, add="+")))
 
-    def _activity(self, _event):
-        self.clock.activity()
+    def _visible_review_window(self, widget):
+        if widget is None:
+            return None
+        try:
+            window = widget.winfo_toplevel()
+            if (
+                window in self.bindings
+                and window.winfo_viewable()
+                and window.state() not in ("withdrawn", "iconic")
+            ):
+                return window
+        except (tk.TclError, KeyError):
+            pass  # A native dialog or a window being destroyed need not have a Tk widget.
+        return None
+
+    def _refresh_foreground(self, *, excluding=None):
+        # On Win32 focus_displayof can still name the last widget in a hidden window.
+        try:
+            focused = self._visible_review_window(self.top.focus_displayof())
+        except (tk.TclError, KeyError):
+            focused = None
+        if focused == excluding:
+            focused = None
+        self.clock.set_foreground(focused is not None)
+        return focused
+
+    def _activity(self, event):
+        focused = self._refresh_foreground()
+        if focused is not None and focused == self._visible_review_window(event.widget):
+            self.clock.activity()
 
     def _left(self, _event):
-        # Moving from one editor to another in the same window is still review.
         if self.focus_check is None:
             self.focus_check = self.after_idle(self._check_focus)
 
     def _unmapped(self, event):
-        if event.widget == self.top:
-            self.clock.set_foreground(False)
+        if event.widget in self.bindings:
+            self._refresh_foreground(excluding=event.widget)
             self._sync()
 
     def _check_focus(self):
         self.focus_check = None
-        focused = self.top.focus_displayof()
-        self.clock.set_foreground(bool(focused and focused.winfo_toplevel() in self.bindings))
+        self._refresh_foreground()
         self._sync()
 
     def _tick(self):
+        self._refresh_foreground()
         self.clock.heartbeat()
         self._sync()
         self.callback = self.after(2000, self._tick)
@@ -120,7 +147,8 @@ class ReviewTimeBar(ttk.Frame):
             initialfile="익명_검수시간.csv",
             filetypes=[("CSV", "*.csv")],
         )
-        self._check_focus()
+        self._refresh_foreground()
+        self._sync()
         if path:
             try:
                 self.clock.export(path)
@@ -141,7 +169,7 @@ class ReviewTimeBar(ttk.Frame):
 
     def set_busy(self, busy):
         if not busy and self.clock.busy:
-            self._check_focus()
+            self._refresh_foreground()
         self.clock.set_busy(busy)
         self._sync()
 
