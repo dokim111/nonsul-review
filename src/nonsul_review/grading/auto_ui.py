@@ -12,7 +12,7 @@ from tkinter import filedialog, messagebox, ttk
 from . import plan_connections_ui
 from .answer_mapping_ui import AnswerMappingPane
 from .common import load
-from .exam_input import TEXT_EXTENSIONS, preview_png
+from .exam_input import TEXT_EXTENSIONS, needs_blank_review, preview_png
 from .generation_preferences import CLAUDE_MODEL, DEFAULT_PLAN, SOL_MODEL
 from .providers import GEN, KEY, generate
 
@@ -805,10 +805,15 @@ def edit_page(dialog, role, page, path):
         side="left"
     )
 
+    blank_candidate = needs_blank_review(original)
+    source_opened = False
+
     def show():
+        nonlocal source_opened
         try:
             if Path(path).suffix.lower() in TEXT_EXTENSIONS:
                 open_local(path)
+                source_opened = True
                 return
             photo = tk.PhotoImage(master=win, data=preview_png(path, doc, page))
             pic = tk.Toplevel(win)
@@ -817,6 +822,7 @@ def edit_page(dialog, role, page, path):
             lab = ttk.Label(pic, image=rendered)
             lab.image = rendered
             lab.pack()
+            source_opened = True
         except (ValueError, OSError, tk.TclError) as exc:
             messagebox.showerror("원본 보기", str(exc), parent=win)
 
@@ -861,7 +867,8 @@ def edit_page(dialog, role, page, path):
             style="Hint.TLabel",
         ).pack(anchor="w")
     exclude = tk.BooleanVar(win, False)
-    ttk.Checkbutton(bar, text="이 쪽 제외", variable=exclude).pack(side="right")
+    exclude_label = "원본에서 백지 확인 · 제외" if blank_candidate else "이 쪽 제외"
+    ttk.Checkbutton(bar, text=exclude_label, variable=exclude).pack(side="right")
     footer = ttk.Frame(f)
     footer.pack(side="bottom", fill="x", pady=4)
     ttk.Label(f, text="인식한 원문 · 수정 가능").pack(anchor="w", pady=3)
@@ -888,7 +895,13 @@ def edit_page(dialog, role, page, path):
             return
         try:
             auto_pipeline.save_page_override(
-                result["run_dir"], role, page, text=replacement, student=name, exclude=exclude.get()
+                result["run_dir"],
+                role,
+                page,
+                text=replacement,
+                student=name,
+                exclude=exclude.get(),
+                **({"source_checked": source_opened} if blank_candidate else {}),
             )
         except (ValueError, OSError) as exc:
             messagebox.showerror("쪽 수정", str(exc), parent=win)

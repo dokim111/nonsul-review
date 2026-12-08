@@ -165,9 +165,19 @@ def test_one_click_class_reuses_rubrics_and_only_resumes_changed_student(
             assert not ui.running and ui.result, ui.stage.get()
             return ui.result
 
+        unchecked = submit()
+        assert calls["scan"] == 11
+        assert unchecked["summary"]["complete"] == 0
+        assert len(confirmations) == 1
+        for page in (4, 8, 11):
+            with pytest.raises(ValueError, match="원본 쪽"):
+                auto_pipeline.save_page_override(unchecked["run_dir"], "answer", page, exclude=True)
+            auto_pipeline.save_page_override(
+                unchecked["run_dir"], "answer", page, exclude=True, source_checked=True
+            )
         first = submit()
         assert calls == {"scan": 11, "rubric": 3, "grade": 6, "feedback": 6}
-        assert len(confirmations) == 1
+        assert len(confirmations) == 2
         assert first["summary"]["complete"] == 2
         assert all(not i.get("student", "").endswith(("A01", "B02")) for i in first["issues"])
         snap = read_workspace(first["workspace_path"])

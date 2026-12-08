@@ -63,11 +63,11 @@ def test_fixed_size_validated_against_positions_and_names_and_confident_blank():
         page(1, "이름: 가람"),
         page(2),
         page(3),
-        {**page(4, ""), "status": "excluded", "confirmed_blank": True},
+        {**page(4, ""), "status": "excluded", "confirmed_blank": True, "reviewed": True},
         page(5, "이름: 마루"),
         page(6),
         page(7),
-        {**page(8, ""), "status": "excluded", "confirmed_blank": True},
+        {**page(8, ""), "status": "excluded", "confirmed_blank": True, "reviewed": True},
         page(9),
         size=4,
     )
@@ -102,7 +102,10 @@ def test_manual_identity_overrides_stale_ocr_without_overriding_transcription_fa
 def test_discontinuous_page_numbers_do_not_bridge_and_blank_exclusion_never_makes_student():
     g, held, excluded = assign(page(3, role="continuation"), page(1, student_name="가람"))
     assert g == {"가람": [1]} and held == [3] and not excluded
-    all_blank = [{**page(n, ""), "status": "excluded", "confirmed_blank": True} for n in (1, 2)]
+    all_blank = [
+        {**page(n, ""), "status": "excluded", "confirmed_blank": True, "reviewed": True}
+        for n in (1, 2)
+    ]
     assert assign(*all_blank, size=2) == ({}, [], [1, 2])
     with pytest.raises(ValueError):
         assign(page(1), page(1))

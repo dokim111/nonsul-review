@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .class_review import review_items, save_gradebook
 from .common import digest
+from .exam_input import needs_blank_review
 from .exam_pdf_export import save_student_pdfs
 from .providers import GEN, decision, generate
 from .subscription_grading import PLAN_SERVICES
@@ -78,7 +79,9 @@ def _job_lock(folder):
         lock.close()
 
 
-def save_page_override(run_dir, role, page, *, text=None, student=None, exclude=False):
+def save_page_override(
+    run_dir, role, page, *, text=None, student=None, exclude=False, source_checked=False
+):
     """Keep local instructor corrections separate from original scans and generated text."""
     root = Path(run_dir)
     if role not in ROLES or type(page) is not int or page < 1:
@@ -87,6 +90,8 @@ def save_page_override(run_dir, role, page, *, text=None, student=None, exclude=
         doc = _read(root / "transcripts.json", {}).get(role)
         if not doc or page > len(doc["pages"]):
             raise ValueError("이 작업의 원본에 해당 쪽이 없습니다.")
+        if exclude and needs_blank_review(doc["pages"][page - 1]) and source_checked is not True:
+            raise ValueError("백지 후보를 제외하려면 해당 원본 쪽을 먼저 확인하세요.")
         if type(exclude) is not bool or (
             student is not None
             and (role != "answer" or not isinstance(student, str) or not student.strip())

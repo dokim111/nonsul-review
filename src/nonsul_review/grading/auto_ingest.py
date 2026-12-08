@@ -12,7 +12,13 @@ from .auto_roster import PAGE as OWNER_PAGE
 from .common import digest, num
 from .exam import APPENDIX, POINTS, TABLE_HEADER, _marker, _table_maximum, build_rubric
 from .exam_answer_markers import match_answer_headings
-from .exam_input import TEXT_EXTENSIONS, _page_bytes, _unreadable, read_exam_file
+from .exam_input import (
+    TEXT_EXTENSIONS,
+    _page_bytes,
+    _unreadable,
+    needs_blank_review,
+    read_exam_file,
+)
 from .exam_roster import LABEL
 from .transcript_numbers import final_number_notice
 
@@ -148,11 +154,15 @@ def _vision(path, doc, page, role, provider, model, generate_fn):
     if bool(text) == data["blank"] or any(ord(c) < 32 and c not in "\n\r" for c in text):
         raise ValueError("빈 쪽·전사문 형식을 확인하세요.")
     low = data["uncertain"] or _unreadable(text)
-    status = "review" if low else ("excluded" if data["blank"] else "ready")
+    status = "review" if low or data["blank"] else "ready"
     note = (
         "원본의 표시·필기 또는 수식을 확인하세요."
         if low
-        else ("전사 모델이 백지로 표시" if data["blank"] else "자동 전사 초안")
+        else (
+            "백지 후보입니다. 원본에서 풀이 유무를 확인하세요."
+            if data["blank"]
+            else "자동 전사 초안"
+        )
     )
     result = dict(
         page,
@@ -160,7 +170,7 @@ def _vision(path, doc, page, role, provider, model, generate_fn):
         status=status,
         source="auto_transcription",
         note=note,
-        confirmed_blank=data["blank"] and not low,
+        blank_candidate=data["blank"],
         extracted_text=page["text"],
         raster_sha256=digest(raster),
         render_dpi=dpi,
@@ -224,6 +234,9 @@ def _recognize(role, doc, path, options, issues):
                 source="manual_review",
                 note="강사가 원본을 대조해 수정",
                 reviewed=True,
+                confirmed_blank=bool(edit.get("exclude"))
+                and needs_blank_review(page["before_manual"]),
+                blank_candidate=False,
             )
             page.pop("roster", None)
             page.pop("transcription_notice", None)
@@ -252,6 +265,13 @@ def _recognize(role, doc, path, options, issues):
                         store[key] = drafted
                         checkpoint()
                 page = doc["pages"][index] = deepcopy(drafted)
+        if needs_blank_review(page):
+            page.update(
+                status="review",
+                blank_candidate=True,
+                confirmed_blank=False,
+                note="백지 후보입니다. 원본에서 풀이 유무를 확인하세요.",
+            )
         if "student" in edit:
             page["verified_student"] = edit["student"].strip()
         if page["status"] not in {"ready", "excluded"}:
@@ -751,7 +771,7 @@ def ingest(
                     _issue(
                         "answer",
                         "해당 문항과 연결되는 학생 답안을 확인하세요.",
-                        numbers[0],
+                        (answer.get("pages") or numbers)[0],
                         question=q["id"],
                         student=name,
                     )

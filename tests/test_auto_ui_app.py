@@ -388,3 +388,46 @@ def test_answer_review_switches_student_and_only_edits_selected_page(desk, tmp_p
     assert pane.current_page == 3
     assert "가명A" not in pane.source.get("1.0", "end")
     assert pane.answer.get("1.0", "end").strip() == "가명B 풀이"
+
+
+def test_blank_exclusion_opens_selected_scan_first(desk, tmp_path, monkeypatch):
+    from PIL import Image, ImageDraw
+
+    from nonsul_review.grading.exam_input import read_exam_file
+
+    dialog = set_files(desk.exam.auto_class(), tmp_path)
+    pdf = tmp_path / "scan.pdf"
+    frames = [Image.new("RGB", (90, 120), "white") for _ in range(2)]
+    ImageDraw.Draw(frames[1]).text((10, 20), "x = 4", fill="#aaaaaa")
+    frames[0].save(pdf, "PDF", save_all=True, append_images=frames[1:])
+    doc = read_exam_file(pdf)
+    doc["pages"][1].update(source="auto_transcription", status="review", blank_candidate=True)
+    path = tmp_path / "transcripts.json"
+    path.write_text(json.dumps({"answer": doc}), encoding="utf-8")
+    dialog.result = {"run_dir": str(tmp_path), "transcripts_path": str(path)}
+    errors = []
+    monkeypatch.setattr(ui.messagebox, "showerror", lambda _, message, **kw: errors.append(message))
+    ui.edit_page(dialog, "answer", 2, pdf)
+    editor = next(w for w in dialog.window.winfo_children() if isinstance(w, tk.Toplevel))
+
+    def descendants(widget):
+        for child in widget.winfo_children():
+            yield child
+            yield from descendants(child)
+
+    buttons = {
+        w.cget("text"): w
+        for w in descendants(editor)
+        if w.winfo_class() in ("TButton", "TCheckbutton")
+    }
+    buttons["원본에서 백지 확인 · 제외"].invoke()
+    buttons["쪽 수정 저장"].invoke()
+    assert "원본 쪽" in errors[0] and not (tmp_path / "overrides.json").exists()
+    buttons["원본 보기"].invoke()
+    preview = next(w for w in editor.winfo_children() if isinstance(w, tk.Toplevel))
+    assert preview.title() == "scan.pdf · 2쪽"
+    assert any(w.cget("image") for w in descendants(preview) if w.winfo_class() == "TLabel")
+    preview.destroy()
+    buttons["쪽 수정 저장"].invoke()
+    saved = json.loads((tmp_path / "overrides.json").read_text(encoding="utf-8"))
+    assert saved == {"answer": {"2": {"exclude": True}}}

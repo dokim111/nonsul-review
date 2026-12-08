@@ -7,7 +7,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-REVIEW_NOTICE = 0.65
+from .question_review import REVIEW_NOTICE, open_question_review
 
 
 def review_items(results):
@@ -134,6 +134,11 @@ def open_class_review(exam):
         exam.grades.see(key)
         exam.show_evidence()
 
+    def inspect_question():
+        picked = table.selection()
+        qid = rows[int(picked[0])][1] if picked else None
+        open_question_review(win, exam.exams, exam.results, qid)
+
     def export():
         if any(exam.edits.values()):
             messagebox.showinfo(
@@ -164,4 +169,5 @@ def open_class_review(exam):
         ttk.Label(buttons, text="우선 확인할 항목이 없습니다.").pack(side="left", padx=5)
     table.bind("<Double-1>", lambda _event: inspect())
     table.bind("<Return>", lambda _event: inspect())
+    ttk.Button(buttons, text="문항별 기준 점검", command=inspect_question).pack(side="left", padx=5)
     ttk.Button(buttons, text="반 성적표 CSV 저장", command=export).pack(side="right")

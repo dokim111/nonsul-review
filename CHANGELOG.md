@@ -1,5 +1,11 @@
 # Changelog
 
+## Desktop v0.1.7
+
+- Open feedback review for a single graded answer or a student’s question in a saved class. Keep the first draft, optional cross-model review and optional third pass alongside the original scoring decision. Instructors select the text to return.
+- Track active instructor review time separately from model calls. Export local timing records for comparisons across review routes.
+- Keep model-reported blank pages in the source-review queue until an instructor checks the original.
+
 ## Desktop v0.1.6
 
 - Use personal ChatGPT with GPT-6.2 Sol as the first-run recommendation for exam and handwritten answer transcription, rubric drafting and optional feedback. Sol is also the recommended explicit developer API. Jev remains the default scoring API, with Gemini Decisions available as an alternative.
