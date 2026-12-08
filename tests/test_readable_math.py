@@ -68,3 +68,28 @@ def test_fraction_scope_and_common_operators(formula, display):
 def test_unrecognized_math_span_preserved_whole(formula):
     original = r"\(" + formula + r"\)"
     assert readable_math(original) == original
+
+
+@pytest.mark.parametrize(
+    ("formula", "display"),
+    [
+        ("a_nb_n", "a_(n)b_n"),
+        ("a_nx^2", "a_(n)x²"),
+        ("p_nq", "p_(n)q"),
+        (r"a_{n}\!b_{n}", "a_(n)b_n"),
+        (r"a_n\theta", "a_(n)θ"),
+        (r"a_n+b_n", "a_n+b_n"),
+        (r"a_n b_n", "a_n b_n"),
+        (r"\lim_{n\to\infty} a_n", "lim[n→∞] a_n"),
+        (r"\frac{1}{2}ab\sin C", "(1/2)·ab·sin C"),
+        (r"a\cos B+b\tan C", "a·cos B+b·tan C"),
+        (r"x\log y+y\ln z", "x·log y+y·ln z"),
+        (r"\sin\cos x", "sin cos x"),
+        (r"\frac12\sin x", "(1/2)·sin x"),
+        (r"x\frac12", "x(1/2)"),
+        (r"\frac{d}{dx}\sin x", "(d/(dx)) sin x"),
+        (r"a_nb_n+\unknown{X}", r"$a_nb_n+\unknown{X}$"),
+    ],
+)
+def test_letter_subscript_and_function_token_boundaries(formula, display):
+    assert readable_math("$" + formula + "$") == display
