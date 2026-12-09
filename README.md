@@ -2,7 +2,7 @@
 
 **강사가 검수하는 범용 서술형 채점 프로그램.** 데스크톱 앱에서 문제와 학생 답안을 열고, 직접 작성하거나 AI로 생성한 채점 기준을 적용해 항목별 등급·근거·확신도를 확인할 수 있습니다. 같은 채점 엔진을 명령줄에서도 실행할 수 있습니다.
 
-화면의 **서술형 채점실**과 실행 파일의 **Nonsul Grader**는 같은 앱입니다. 데스크톱 배포 버전은 0.1.8이며, 채점 엔진의 Python 패키지 이름과 버전은 `nonsul-review` 0.2.0입니다.
+화면의 **서술형 채점실**과 실행 파일의 **Nonsul Grader**는 같은 앱입니다. 데스크톱 배포 버전은 0.1.10이며, Python 패키지는 `nonsul-review` 0.2.1입니다.
 
 ## 앱 내려받기
 
@@ -59,7 +59,7 @@
 
 [그림과 함께 보는 설치·사용 안내](docs/desktop-app.md) · [API 키와 GitHub 설정](docs/api-setup.md) · [앱 소스](src/nonsul_review/grading/app.py) · [MIT 라이선스](LICENSE)
 
-## 0.2.0 범용 서술형 채점
+## 범용 서술형 채점
 
 기존 `nonsul-review`와 새 `nonsul-grade`는 한 배포판에서 설치된다. 루브릭 표를 고정하고 선택형 모델이 내놓은 기준별 등급과 근거를 강사가 검수한다. 코드와 손글씨 전사, 근거 고정, 실제 실험 명령은 [실행 설명서](docs/general-grading.md)에 정리했다.
 
@@ -73,7 +73,7 @@ python scripts/grading_benchmark.py --judge primary --jev-model jev-latest --out
 
 ## 0.1.0 공개 기록
 
-**버전 `0.1.0`의 소스 코드를 [GitHub](https://github.com/dokim111/nonsul-review)에 공개했으며, [v2 구현 커밋의 GitHub Actions CI](https://github.com/dokim111/nonsul-review/actions/runs/36540313464)를 통과했다. 2026-09-29에 Opus 5.5와 검수 절차 v2로 `ex-001`의 실제 API 실행 및 결과 대조 검토를 완료했다. GitHub pre-release 게시와 PyPI 배포는 별도 단계다.** [공개 실행 증거](examples/ex-001/live/evidence.json)에는 네 실행의 결과·raw와 코드·프롬프트·입력 해시를 연결해 두었다. dev 검증 결과와 남은 한계는 [릴리스 노트](docs/release-notes-v0.1.0.md)에 기록했다.
+**버전 `0.1.0`의 소스 코드를 [GitHub](https://github.com/dokim111/nonsul-review)에 공개했으며, [v2 구현 커밋의 GitHub Actions CI](https://github.com/dokim111/nonsul-review/actions/runs/36540313464)를 통과했다. 2026-09-29에 Opus 5.5와 검수 절차 v2로 `ex-001`의 실제 API 실행 및 결과 대조 검토를 완료했다. GitHub pre-release 게시와 PyPI 배포는 별도 단계다.** [당시 공개 실행 증거](https://github.com/dokim111/nonsul-review/blob/v0.1.0/examples/ex-001/live/evidence.json)에는 네 실행의 결과·raw와 코드·프롬프트·입력 해시를 연결해 두었다. dev 검증 결과와 남은 한계는 [릴리스 노트](docs/release-notes-v0.1.0.md)에 기록했다.
 
 | 구분 | 이 코드베이스에 포함된 내용 |
 | --- | --- |
@@ -85,7 +85,7 @@ python scripts/grading_benchmark.py --judge primary --jev-model jev-latest --out
 | 배포 준비 | 설치 가능한 wheel/sdist, 테스트, CI, 수동 GitHub pre-release·PyPI 워크플로 |
 | 공개 예제 | 자체 출제 문항 3개. `ex-001`은 형식 확인용 최소 예제, **사람이 작성한 데모 결과**와 별도 `live/`의 **실제 API 결과**, `ex-002`·`ex-003`은 수리논술 수준 문항과 정답·오답·대안 풀이 답안 |
 
-다음은 이후 수행할 일이다.
+0.1.0 준비 당시 기록한 후속 작업은 다음과 같다.
 
 - 독립적으로 얻은 평가자 최초 채점과 합의 판정으로 평가셋을 검증한다.
 - 공개 증거를 포함한 최종 커밋의 CI와 릴리스 검사를 확인한 뒤, `v0.1.0`을 GitHub **pre-release**로 게시한다.
@@ -121,7 +121,7 @@ Windows PowerShell에서는 가상환경 활성화만 다음과 같이 바꾼다
 .venv\Scripts\Activate.ps1
 ```
 
-코드 수정·테스트 없이 사용할 때는 `python -m pip install .`로 설치해도 된다. 빌드된 wheel을 받은 경우 `python -m pip install 경로/nonsul_review-0.2.0-py3-none-any.whl`로 설치한다. 프롬프트와 데모 fixture는 wheel에도 포함된다. 아래 명령의 예제 입력은 소스 저장소의 `examples/`에 있다.
+코드 수정·테스트 없이 사용할 때는 `python -m pip install .`로 설치해도 된다. 빌드된 wheel을 받은 경우 `python -m pip install 경로/nonsul_review-0.2.1-py3-none-any.whl`로 설치한다. 프롬프트와 데모 fixture는 wheel에도 포함된다. 아래 명령의 예제 입력은 소스 저장소의 `examples/`에 있다.
 
 ## 5분 데모: API 키 없이 실행
 

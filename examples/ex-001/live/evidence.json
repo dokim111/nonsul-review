@@ -1,13 +1,13 @@
 {
   "schema_version": "1.0",
-  "tool_version": "0.1.0",
-  "created_at": "2026-09-29T08:47:32.585618+00:00",
+  "tool_version": "0.2.1",
+  "created_at": "2026-12-09T01:22:29.315114+00:00",
   "provider": "anthropic",
   "is_demo": false,
   "model": "claude-opus-5-5",
   "prompt_set": "v2",
-  "git_commit": "819fdd25e449296385ebc5bf0f5f431fbb108db5",
-  "source_sha256": "074b487a221ab2e184f12172b291a6f6ebcddb27c0bcaad490d23caaecce109c",
+  "git_commit": "55195bbd50aeef1d59819eb824b229f5644cd883",
+  "source_sha256": "f3c05f96395167c6e195a07b11da374e5030fcdeeb6aaf2682970afd9d3527cc",
   "runs": [
     {
       "answer_id": "ex-001-a01",
@@ -23,11 +23,11 @@
       },
       "result": {
         "path": "examples/ex-001/live/ex-001-a01.rubric.json",
-        "sha256": "5d264223423cbf8d7ae4ea702bf4da3f1a033c9d8e6165e53596e0fbcfd4365c"
+        "sha256": "8e32585549a76b8952fbae3991dd6e7652062853c9caa335ac72b0a5a7a6443a"
       },
       "raw": {
         "path": "examples/ex-001/live/ex-001-a01.rubric.raw.json",
-        "sha256": "21dca5cb9458e99c1e1f43e833dcd0697345a910b57af2f77552d5b188ec102c"
+        "sha256": "1a4f70209623b9c2cebbb1d44e98bd0af13c05c3995fc9898a72940e9b3cac2f"
       }
     },
     {
@@ -44,11 +44,11 @@
       },
       "result": {
         "path": "examples/ex-001/live/ex-001-a01.free.json",
-        "sha256": "829efed897c91300c1674c2e1769629d7b60af857cfecf9cb2619ed200199d5d"
+        "sha256": "354d0fe02269d66600ca2f7e90fa6cec48cb16f948fc68d9c7a33c0232e092c5"
       },
       "raw": {
         "path": "examples/ex-001/live/ex-001-a01.free.raw.json",
-        "sha256": "855c47dc515e61ee8d2739b9ded25c669df50b286053b6a9436194de913f9edf"
+        "sha256": "4afe720cbb37bc8cfcc165b42e2bcf6861db8d64fdc2f09d40b9fb1ea9c81af2"
       }
     },
     {
@@ -65,11 +65,11 @@
       },
       "result": {
         "path": "examples/ex-001/live/ex-001-a02.rubric.json",
-        "sha256": "b8f3ced4d06523c038d74475bc7647f8da26994eab24ee808bb14d600f82b4e1"
+        "sha256": "d19f69b4ee952b28014428e19ec3b70d6954f4034a0a157f0b6edad9c70c9f12"
       },
       "raw": {
         "path": "examples/ex-001/live/ex-001-a02.rubric.raw.json",
-        "sha256": "5cf7140e2a82fdbcc8c7a5eda4756f7cad8c50946354430d982e974f40f28191"
+        "sha256": "8b4a11f8f7d62db03761e6cfdf8dc08eb0751fc4ad26484e1984a066bc463f52"
       }
     },
     {
@@ -86,11 +86,11 @@
       },
       "result": {
         "path": "examples/ex-001/live/ex-001-a02.free.json",
-        "sha256": "9b7675d300025aaa6c294936caa53be918e7ae8b829423499bb4a306de326c23"
+        "sha256": "1943c7a669f59664a490d149fbe1ef531101f019eb1451d3296a18ca4823f1ed"
       },
       "raw": {
         "path": "examples/ex-001/live/ex-001-a02.free.raw.json",
-        "sha256": "0bf906a7cb88946a83059f01d902de403d99a5a04c958043f8c62a575c3a6c0a"
+        "sha256": "a189dc4adc43758b6c490346c26069f0a280512e592e3e3399309be19e5495c2"
       }
     }
   ]

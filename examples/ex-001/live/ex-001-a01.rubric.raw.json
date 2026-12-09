@@ -8,7 +8,7 @@
   "prompt_version": "rubric-v2",
   "input_sha256": "3ba333711d169f88616abc22a633ad3059bc0f6abfdc55d9b9ce6d3141cac349",
   "config_sha256": "00c9e9fb11cc5f5759342f13e032bfd5e29333a4d9064d4464734d2b9ed83147",
-  "created_at": "2026-09-29T08:46:06.239631+00:00",
+  "created_at": "2026-12-09T01:21:29.835332+00:00",
   "settings": {
     "temperature": 1.0,
     "max_tokens": 16000,
@@ -24,12 +24,12 @@
         {
           "attempt": 1,
           "response": {
-            "id": "msg_011CfXSPJ3wGM14LTFTVP2cD",
+            "id": "msg_011ChqGupiapTNeTG8purdeZ",
             "container": null,
             "content": [
               {
                 "citations": null,
-                "text": "{\"rubric_id\":\"R1\",\"verdict\":\"met\",\"evidence\":\"$f'(x)=2x$를 적분하면 $f(x)=x^2+C$이다.\",\"reason\":\"도함수 조건 $f'(x)=2x$를 적분하여 적분상수 $C$를 포함한 관계식 $f(x)=x^2+C$를 얻었다. 적분 방향과 적분상수 처리가 모두 올바르므로 기준을 만족한다.\",\"feedback\":\"도함수 조건을 적분하면서 적분상수 $C$를 빠뜨리지 않고 $f(x)=x^2+C$를 정확히 얻었습니다. 잘하셨습니다.\",\"needs_review\":false}",
+                "text": "{\"rubric_id\":\"R1\",\"verdict\":\"met\",\"evidence\":\"$f'(x)=2x$를 적분하면 $f(x)=x^2+C$이다.\",\"reason\":\"도함수 조건 $f'(x)=2x$를 적분하여 적분상수를 포함한 관계식 $f(x)=x^2+C$를 얻었다. 이는 채점 기준에 제시된 관계식과 일치한다. 적분상수 처리도 누락되지 않았으므로 기준을 충족한다.\",\"feedback\":\"도함수 조건을 적분하여 적분상수까지 포함한 관계식 $f(x)=x^2+C$를 정확하게 세웠습니다.\",\"needs_review\":false}",
                 "type": "text"
               }
             ],
@@ -54,7 +54,8 @@
                 "thinking_tokens": 0
               },
               "server_tool_use": null,
-              "service_tier": "standard"
+              "service_tier": "standard",
+              "speed": "standard"
             }
           },
           "valid": true
@@ -69,12 +70,12 @@
         {
           "attempt": 1,
           "response": {
-            "id": "msg_011CfXSPeZUbxn5sVSfJTj72",
+            "id": "msg_011ChqGv11xj9SHNxduzhSdU",
             "container": null,
             "content": [
               {
                 "citations": null,
-                "text": "{\"rubric_id\":\"R2\",\"verdict\":\"met\",\"evidence\":\"$f(1)=1+C=3$이므로 $C=2$이다.\",\"reason\":\"앞 단계에서 얻은 $f(x)=x^2+C$에 $x=1$을 대입하여 $1+C=3$을 세우고 $C=2$를 올바르게 구했다. 경계 조건을 정확히 반영했으며 계산 오류가 없다.\",\"feedback\":\"주어진 조건 $f(1)=3$을 일반해에 대입해 적분상수 $C=2$를 정확하게 구했습니다.\",\"needs_review\":false}",
+                "text": "{\"rubric_id\":\"R2\",\"verdict\":\"met\",\"evidence\":\"$f(1)=1+C=3$이므로 $C=2$이다.\",\"reason\":\"앞에서 얻은 관계식 $f(x)=x^2+C$에 $x=1$을 대입하여 $f(1)=1+C=3$을 세웠다. 이를 풀어 $C=2$를 올바르게 얻었으므로 경계 조건을 정확히 반영했다.\",\"feedback\":\"$f(1)=3$을 관계식에 대입하여 $1+C=3$을 세우고 $C=2$를 정확히 구했습니다. 경계 조건을 바르게 반영했습니다.\",\"needs_review\":false}",
                 "type": "text"
               }
             ],
@@ -94,12 +95,13 @@
               "cache_read_input_tokens": 0,
               "inference_geo": "global",
               "input_tokens": 2749,
-              "output_tokens": 213,
+              "output_tokens": 239,
               "output_tokens_details": {
                 "thinking_tokens": 0
               },
               "server_tool_use": null,
-              "service_tier": "standard"
+              "service_tier": "standard",
+              "speed": "standard"
             }
           },
           "valid": true
@@ -114,12 +116,12 @@
         {
           "attempt": 1,
           "response": {
-            "id": "msg_011CfXSPy8AyfTzSTxGBGAAE",
+            "id": "msg_011ChqGvBQnX3kUZH7aFMyLC",
             "container": null,
             "content": [
               {
                 "citations": null,
-                "text": "{\"rubric_id\":\"R3\",\"verdict\":\"met\",\"evidence\":\"이 함수의 도함수는 $2x$이고 $f(1)=1+2=3$이므로 두 조건을 만족한다.\",\"reason\":\"최종 함수 $f(x)=x^2+2$를 제시했다. 이어서 이 함수의 도함수가 $2x$임과 $f(1)=1+2=3$임을 각각 명시하여 두 조건을 모두 확인했다. 기준을 충족한다.\",\"feedback\":\"구한 함수 $f(x)=x^2+2$를 명확히 제시했습니다. 도함수가 $2x$라는 조건과 $f(1)=3$이라는 조건도 각각 직접 확인하여 풀이를 잘 마무리했습니다.\",\"needs_review\":false}",
+                "text": "{\"rubric_id\":\"R3\",\"verdict\":\"met\",\"evidence\":\"이 함수의 도함수는 $2x$이고 $f(1)=1+2=3$이므로 두 조건을 만족한다.\",\"reason\":\"최종 함수를 \\\"따라서 $f(x)=x^2+2$이다.\\\"로 제시했다. 이어서 이 함수의 도함수가 $2x$임을 확인했고 $f(1)=1+2=3$을 계산하여 두 조건을 모두 검증했다. 두 확인 모두 수학적으로 옳으므로 기준을 충족한다.\",\"feedback\":\"구한 함수 $f(x)=x^2+2$를 명확히 제시하고, 도함수가 $2x$인지와 $f(1)=3$인지를 모두 직접 확인했습니다. 결론과 검증이 잘 갖추어져 있습니다.\",\"needs_review\":false}",
                 "type": "text"
               }
             ],
@@ -139,12 +141,13 @@
               "cache_read_input_tokens": 0,
               "inference_geo": "global",
               "input_tokens": 2749,
-              "output_tokens": 276,
+              "output_tokens": 309,
               "output_tokens_details": {
                 "thinking_tokens": 0
               },
               "server_tool_use": null,
-              "service_tier": "standard"
+              "service_tier": "standard",
+              "speed": "standard"
             }
           },
           "valid": true
@@ -159,12 +162,12 @@
         {
           "attempt": 1,
           "response": {
-            "id": "msg_011CfXSQLtrz1HDGAsLnH9cX",
+            "id": "msg_011ChqGvPzKpCTdvSwUU6wjS",
             "container": null,
             "content": [
               {
                 "citations": null,
-                "text": "{\"overall_feedback\":\"풀이 전체가 논리적으로 완결되어 있습니다. 도함수 조건 $f'(x)=2x$를 적분하면서 적분상수 $C$를 빠뜨리지 않고 $f(x)=x^2+C$를 얻었습니다. 이어서 $f(1)=3$을 대입해 $1+C=3$에서 $C=2$를 정확히 구했고, 최종 함수 $f(x)=x^2+2$를 명확히 제시했습니다. 마지막으로 이 함수의 도함수가 $2x$이고 $f(1)=1+2=3$임을 각각 직접 확인하여 문제에서 요구한 두 조건의 검증까지 빠짐없이 마쳤습니다. 계산 오류나 빠진 단계가 없는 깔끔한 풀이입니다.\",\"review_flags\":[]}",
+                "text": "{\"overall_feedback\":\"도함수 조건 $f'(x)=2x$를 적분하여 적분상수를 포함한 관계식 $f(x)=x^2+C$를 정확하게 세웠습니다. 이어서 $f(1)=3$을 대입해 $1+C=3$에서 $C=2$를 바르게 구했고, 최종 함수 $f(x)=x^2+2$를 명확히 제시했습니다. 마지막으로 이 함수의 도함수가 $2x$인지와 $f(1)=1+2=3$인지를 모두 직접 확인하여 문제에서 요구한 검증까지 빠짐없이 갖추었습니다. 관계식 도출, 경계 조건 반영, 함수 확정과 검증이 순서대로 잘 연결된 풀이입니다.\",\"review_flags\":[]}",
                 "type": "text"
               }
             ],
@@ -183,13 +186,14 @@
               "cache_creation_input_tokens": 0,
               "cache_read_input_tokens": 0,
               "inference_geo": "global",
-              "input_tokens": 3578,
-              "output_tokens": 307,
+              "input_tokens": 3637,
+              "output_tokens": 292,
               "output_tokens_details": {
                 "thinking_tokens": 0
               },
               "server_tool_use": null,
-              "service_tier": "standard"
+              "service_tier": "standard",
+              "speed": "standard"
             }
           },
           "valid": true
