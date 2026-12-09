@@ -1,5 +1,9 @@
 # Changelog
 
+## Python package 0.2.1
+
+- Package the instructor review, feedback and student PDF features of desktop v0.1.10 for installation with pip. The command-line tools and the optional desktop launcher share one distribution.
+
 ## Desktop v0.1.10
 
 - Clarify the end of a letter subscript before the next factor and space named functions in student feedback. The desktop preview and student PDF use the same notation.
